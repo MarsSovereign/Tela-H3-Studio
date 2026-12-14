@@ -65,7 +65,9 @@
 .sq-adv summary { font-size: 12px; color: var(--ink-2); cursor: pointer; }
 .sq-grid { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--ink-2); margin: 6px 0; }
 .sq-grid label { display: inline-flex; align-items: center; gap: 4px; }
-.sq-out { display: flex; align-items: flex-end; gap: 8px; }
+.sq-out { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 8px; }
+.sq-out > .sq-takes { flex: 1 1 100%; order: 2; }
+.sq-out > .sq-sub { order: 3; flex: 1 1 100%; }
 .sq-out video { max-height: 150px; max-width: 280px; border-radius: 6px; background: #000; }
 
 .sq-pop { position: fixed; z-index: 1000; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--sh); padding: 4px; min-width: 180px; }
@@ -118,3 +120,21 @@ body.vid-seq #p-video button[onclick^="aiVideoPrompt"] { display: none !importan
 .sq-live.ok { background: var(--green-s); color: var(--green); border-color: var(--green-l); }
 .sq-live-bar { flex-basis: 100%; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .sq-live-bar i { display: block; height: 100%; background: var(--blue); transition: width .6s; }
+
+/* versions (每段多次出片) */
+.sq-takes { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 6px 0 2px; }
+.sq-take { border: 1px solid var(--line); background: var(--surface); border-radius: 7px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
+.sq-take.view { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(37,99,235,0.12); }
+.sq-take.main { font-weight: 600; color: var(--blue); }
+.sq-warn { color: #d97706; }
+/* per-segment LoRAs */
+.sq-loras { flex: 1 1 100%; width: 100%; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.sq-lora-row { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.sq-lora-row .sq-lbl { flex: 0 0 auto; min-width: 38px; }
+.sq-lora-row select, .sq-lora-row .ss-btn { flex: 1 1 0; min-width: 0; width: auto; }
+.sq-lora-row .sq-num { width: 64px; flex: 0 0 64px; }
+.sq-loras .sq-add { align-self: flex-start; }
+/* asset drag */
+.sq-asset.sq-dragable { cursor: grab; }
+.sq-asset.dragging { opacity: 0.45; }
+.sq-asset.drag-over { outline: 2px dashed var(--blue); outline-offset: 1px; }

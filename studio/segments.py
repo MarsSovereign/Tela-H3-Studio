@@ -16,7 +16,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import random
 import shutil
+import time
 import subprocess
 from pathlib import Path
 from typing import Any, Callable
@@ -24,6 +26,7 @@ from typing import Any, Callable
 FPS = 24
 CTX_CHOICES = (5, 22, 39, 56)
 SEQ_SUBDIR = "seq_projects"  # under outputs/, outside videos/ so the gallery only shows final joins
+MAX_TAKES = 20  # kept versions per segment (oldest non-active ones are deleted beyond this)
 SEQ_TMP = "_seqtmp"  # transient render location under videos/ (moved out right after each segment)
 
 
@@ -485,6 +488,49 @@ class _Progress:
         self.flush()
 
 
+def seg_takes(entry: dict[str, Any]) -> tuple[list[dict[str, Any]], str]:
+    """Every kept version of one segment + the key of the one on the main line.
+
+    Old manifests (one result per segment) become a single take whose key is its fingerprint, so the
+    fingerprints of the segments after it (they include the previous segment's key) do not change.
+    """
+    takes = [t for t in (entry.get("takes") or []) if isinstance(t, dict) and t.get("key")]
+    if not takes and entry.get("raw"):
+        takes = [{"key": entry.get("fp") or "legacy", "fp": entry.get("fp") or "", "raw": entry.get("raw"),
+                  "body": entry.get("body") or "", "body_key": entry.get("body_key") or "",
+                  "ctx": entry.get("ctx", 0), "frames": entry.get("frames", 0)}]
+    active = str(entry.get("active") or (takes[-1]["key"] if takes else ""))
+    return takes, active
+
+
+def _drop_take_files(t: dict[str, Any]) -> None:
+    for key in ("raw", "body"):
+        p = str(t.get(key) or "")
+        if p:
+            for f in (Path(p), Path(p).with_suffix(".meta.json")):
+                try:
+                    f.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+
+def select_take(proj_dir: Path, sid: str, key: str) -> dict[str, Any]:
+    """Put another kept version of a segment on the main line (the next run re-renders what continues from it)."""
+    man_p = proj_dir / "manifest.json"
+    manifest = json.loads(man_p.read_text(encoding="utf-8")) if man_p.is_file() else {}
+    entry = manifest.get(sid)
+    if not isinstance(entry, dict):
+        raise ValueError("这一段还没有出过片")
+    takes, _ = seg_takes(entry)
+    t = next((t for t in takes if t["key"] == key), None)
+    if not t or not Path(str(t.get("raw") or "")).is_file():
+        raise ValueError("这个版本的文件已经不在了")
+    entry.update(takes=takes, active=key, fp=t.get("fp", ""), raw=t["raw"], body=t.get("body", ""),
+                 body_key=t.get("body_key", ""), ctx=t.get("ctx", 0), frames=t.get("frames", 0))
+    man_p.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    return t
+
+
 def run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict[str, Any]) -> dict[str, Any]:
     seq = dict(req.seq or {})
     proj_dir = deps["output_dir"] / SEQ_SUBDIR / safe_id(seq.get("project_id"))
@@ -581,15 +627,24 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
         total = 17 * -(-(ctx + new_frames - 5) // 17) + 5 if cont else new_frames
         ov = dict(seg.get("overrides") or {})
         fp = fingerprint({
-            "base": base_fp, "seg": {k: v for k, v in seg.items() if k not in ("run", "force", "name", "refs")},
+            "base": base_fp, "seg": {k: v for k, v in seg.items() if k not in ("run", "force", "reroll", "ui_snap", "name", "refs")},
             "refs": ref_fp, "audio_file": _file_stamp(apath) if apath else "", "prev": prev_fp if cont else "",
             "frames": [ctx, total], "ff": [_file_stamp(str(seg.get("first_frame") or "")), _file_stamp(str(seg.get("last_frame") or ""))],
         })
-        cached = manifest.get(sid) or {}
+        takes, active_key = seg_takes(manifest.get(sid) or {})
+        takes = [t for t in takes if Path(str(t.get("raw") or "")).is_file()]
+        active_t = next((t for t in takes if t["key"] == active_key), takes[-1] if takes else None)
+        reroll = bool(seg.get("reroll"))
+        if active_t and active_t.get("fp") != fp and not reroll:
+            # params changed back to an earlier version's: reuse that version instead of rendering it again
+            same = [t for t in takes if t.get("fp") == fp]
+            if same:
+                active_t = same[-1]
+        cached = active_t or {}
         raw_p = Path(cached.get("raw") or "")
-        hit = cached.get("fp") == fp and raw_p.is_file()
+        hit = cached.get("fp") == fp and raw_p.is_file() and not reroll
         run_it = bool(seg.get("run", True))
-        if not run_it and not raw_p.is_file():
+        if not run_it and not raw_p.is_file():  # noqa: E501 (no version at all)
             log(f"[多段] 第 {no}/{total_n} 段未勾选运行，也没有缓存，跳过（不进成片）")
             prev_raw, prev_fp = None, ""
             prog.seg(sid, "skipped")
@@ -616,7 +671,7 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
                 "ref_image": "",
                 "first_frame": "",
                 "last_frame": "",
-                "out_name": f"{SEQ_TMP}/{pid}/seg{no:02d}_{fp[:8]}",
+                "out_name": f"{SEQ_TMP}/{pid}/seg{no:02d}_{fp[:8]}_{int(time.time()) % 100000:05d}",
                 "keep_raw_prompt": True,
                 "seq": None,
             }
@@ -625,6 +680,8 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
             for k in ("lora", "lora_strength", "lora_mode", "extra_loras", "sampler", "steps", "cfg", "knots", "shift", "seed"):
                 if k in ov and ov[k] not in (None, ""):
                     upd[k] = ov[k]
+            if reroll and ov.get("seed") in (None, ""):
+                upd["seed"] = random.randint(1, 2**31 - 1)  # 再抽一次: same params, new seed
             first = str(seg.get("first_frame") or "").strip()
             last = str(seg.get("last_frame") or "").strip()
             inj: dict[str, Any] = {"drop": ["--window-frames", "--window-overlap", "--window-rope", "--window-blend"]}
@@ -696,14 +753,17 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
                 pass
             status = "rendered"
             prog.seg(sid, "rendered")
-            old = manifest.get(sid) or {}
-            for key in ("raw", "body"):
-                op = old.get(key)
-                if op and Path(op) != out_raw and old.get("fp") != fp:
-                    try:
-                        Path(op).unlink(missing_ok=True)
-                    except OSError:
-                        pass
+            # every render is kept as its own version; the new one goes on the main line
+            keys = {t["key"] for t in takes}
+            new_key = fp if fp not in keys else f"{fp}#{len(takes) + 1}"
+            while new_key in keys:
+                new_key += "+"
+            cached = {"key": new_key, "fp": fp, "raw": str(out_raw), "at": int(time.time()),
+                      "seed": upd.get("seed", getattr(base, "seed", None)), "reroll": reroll, "prev_key": prev_fp if cont else "",
+                      "ui_snap": seg.get("ui_snap")}
+            takes.append(cached)
+            while len(takes) > MAX_TAKES:
+                _drop_take_files(takes.pop(0))
         # ---- body = drop the continuation prefix (+ optional exact length)
         body_p = out_raw.with_name(out_raw.stem + "_body.mp4")
         # a segment the next one continues from must keep its whole tail (the next one starts from it)
@@ -711,17 +771,20 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
         next_cont = bool(nxt and nxt.get("continue_prev"))
         cut_to = None if (keep_tail or next_cont) else seconds
         body_key = f"{ctx}:{cut_to}:{prev_fp if cont else ''}"
-        old = manifest.get(sid, {})
-        if status != "rendered" and Path(old.get("body") or "").is_file() and old.get("body_key") == body_key:
-            body_p = Path(old["body"])
+        if status != "rendered" and Path(cached.get("body") or "").is_file() and cached.get("body_key") == body_key:
+            body_p = Path(cached["body"])
         else:
             trim_clip(ffmpeg, out_raw, body_p, ctx if cont else 0, cut_to)
-        manifest[sid] = {"fp": fp if status != "stale" else cached.get("fp"), "raw": str(out_raw), "body": str(body_p),
-                         "ctx": ctx, "frames": total, "body_key": body_key}
+        cached.update(body=str(body_p), body_key=body_key, ctx=ctx, frames=cached.get("frames") or total)
+        if status == "rendered":
+            cached["frames"] = total
+        manifest[sid] = {"fp": cached.get("fp", ""), "raw": str(out_raw), "body": str(body_p), "ctx": ctx,
+                         "frames": cached["frames"], "body_key": body_key, "takes": takes, "active": cached["key"]}
         man_p.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
         bodies.append(body_p)
         body_conts.append(bool(cont and prev_raw is not None))
-        prev_raw, prev_fp = out_raw, manifest[sid]["fp"]
+        # the next segment's fingerprint names this exact version, so switching versions re-renders what continues from it
+        prev_raw, prev_fp = out_raw, cached["key"]
         results.append({"id": sid, "index": idx, "status": status, "raw": str(out_raw), "body": str(body_p),
                         "raw_url": deps["outputs_url"](out_raw), "body_url": deps["outputs_url"](body_p)})
 

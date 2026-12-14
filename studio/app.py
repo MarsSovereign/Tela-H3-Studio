@@ -15988,12 +15988,24 @@ def api_seq_status(project_id: str = "") -> dict[str, Any]:
         data = {}
     out = []
     for sid, e in data.items():
+        if not isinstance(e, dict):
+            continue
         raw, body = Path(e.get("raw") or ""), Path(e.get("body") or "")
         if not raw.is_file():
             continue
+        takes, active = _segs.seg_takes(e)
+        tl = []
+        for n, t in enumerate(takes, 1):
+            tr, tb = Path(str(t.get("raw") or "")), Path(str(t.get("body") or ""))
+            if not tr.is_file():
+                continue
+            tl.append({"key": t["key"], "n": n, "at": t.get("at") or int(tr.stat().st_mtime), "seed": t.get("seed"),
+                       "reroll": bool(t.get("reroll")), "ctx": t.get("ctx", 0), "ui_snap": t.get("ui_snap"), "prev_key": t.get("prev_key"),
+                       "raw_url": outputs_url(tr, OUTPUT_DIR), "body_url": outputs_url(tb, OUTPUT_DIR) if tb.is_file() else ""})
         out.append({
             "id": sid, "ctx": e.get("ctx", 0), "frames": e.get("frames", 0), "mtime": int(raw.stat().st_mtime),
             "raw_url": outputs_url(raw, OUTPUT_DIR), "body_url": outputs_url(body, OUTPUT_DIR) if body.is_file() else "",
+            "active": active, "takes": tl,
         })
     prog_p = man.parent / "progress.json"
     try:
@@ -16005,6 +16017,25 @@ def api_seq_status(project_id: str = "") -> dict[str, Any]:
         if not TASKS.running:  # process died mid-run (restart / crash): the file never got its finish()
             progress.update(running=False, stage="error", error=progress.get("error") or "interrupted")
     return {"ok": True, "segments": out, "progress": progress, "now": time.time()}
+
+
+class SeqTakeSelectReq(BaseModel):  # pick which version of a segment is on the main line
+    project_id: str
+    seg_id: str
+    key: str
+
+
+@app.post("/api/seq/take/select")
+def api_seq_take_select(body: SeqTakeSelectReq) -> dict[str, Any]:
+    from studio import segments as _segs
+    if TASKS.running:
+        raise HTTPException(status_code=409, detail="正在出片，等这次跑完再切换版本")
+    proj = OUTPUT_DIR / _segs.SEQ_SUBDIR / _segs.safe_id(body.project_id)
+    try:
+        t = _segs.select_take(proj, _segs.safe_id(body.seg_id), body.key)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True, "key": t["key"]}
 
 
 class SeqPackExportReq(BaseModel):

@@ -212,6 +212,8 @@
         <button type="button" class="btn btn-sm btn-blue" onclick="SeqUI.addSeg()">+ 添加一段</button>
         <span class="sq-hint">勾选「运行」的段会重跑（参数没变会直接用缓存）；不勾的段沿用上次的成片参与拼接。</span>
       </div>`;
+    // long LoRA lists: same in-list search as the main LoRA dropdowns
+    if (typeof enhanceSearchSelect === 'function') el.querySelectorAll('.sq-lora-sel').forEach(sel => enhanceSearchSelect(sel));
   }
 
   /** One asset chip. In a segment (seg != null) public assets are read-only except their per-segment trim;
@@ -232,7 +234,10 @@
       ? `<select class="sq-mini" title="参考图尺寸" onchange="SeqUI.assetSet('${ctx}','${sid}','${a.id}','size',this.value)">${['match', '512', '768', '1024', 'max'].map(v => `<option ${a.size === v ? 'selected' : ''}>${v}</option>`).join('')}</select>` : '';
     const del = editable ? `<button type="button" class="sq-x" title="移除" onclick="SeqUI.delAsset('${ctx}','${a.id}','${sid}')">×</button>` : '';
     const insert = seg ? `onclick="SeqUI.insertTag('${sid}','${r.tag}')" title="点击把 ${r.tag} 插入提示词"` : `title="在每段里的编号：${r.tag}（关闭「使用公共参数」的段不占这个编号）"`;
-    return `<div class="sq-asset ${r.pub || !seg ? 'pub' : ''}" title="${H(a.name)}">${thumb}<span class="sq-tag" ${insert}>${r.label}${seg && r.pub ? '·公' : ''}</span>${range}${size}${del}</div>`;
+    const drag = editable
+      ? `draggable="true" ondragstart="SeqUI.aDragStart(event,'${ctx}','${sid}','${a.id}')" ondragover="SeqUI.aDragOver(event,'${ctx}','${sid}')" ondrop="SeqUI.aDrop(event,'${ctx}','${sid}','${a.id}')" ondragend="SeqUI.aDragEnd()"`
+      : '';
+    return `<div class="sq-asset ${r.pub || !seg ? 'pub' : ''} ${editable ? 'sq-dragable' : ''}" data-aid="${a.id}" title="${H(a.name)}${editable ? '（可拖动调整顺序，提示词里的编号会跟着改）' : ''}" ${drag}>${thumb}<span class="sq-tag" ${insert}>${r.label}${seg && r.pub ? '·公' : ''}</span>${range}${size}${del}</div>`;
   }
 
   function pubHtml() {
@@ -339,6 +344,9 @@
     const lc = liveChip(seg);
     if (lc) return lc;
     const sig = sigOf(seg);
+    if (seg.reroll) return `<span class="sq-st warn" title="下次运行会换个种子再出一版">待再抽</span>`;
+    const si = P.segs.indexOf(seg);
+    if (chainStale(seg, si)) return `<span class="sq-st warn" title="上一段的主线换了版本，本段要重跑才能接上">需重跑</span>`;
     if (seg.out && seg.lastSig && seg.lastSig === sig) return `<span class="sq-st ok" title="上次出片的参数和现在一样">已出片</span>`;
     if (seg.out && !seg.lastSig) return `<span class="sq-st ok" title="有上次的成片；参数没变的话运行时会直接用缓存">已出片</span>`;
     if (seg.out) return `<span class="sq-st warn" title="改过参数，勾选运行后会重跑">参数已改</span>`;
@@ -426,8 +434,17 @@
         <details class="sq-adv" ${s.advOpen ? 'open' : ''} ontoggle="SeqUI.segQuiet('${s.id}','advOpen',this.open)">
           <summary>本段单独设置（留空 = 跟随全局）${Object.keys(ov).filter(k => ov[k] !== '' && ov[k] != null).length || s.neg || s.upscaleOff ? ' · 已改' : ''}</summary>
           <div class="sq-grid">
-            <label>LoRA <select class="sq-mini" onchange="SeqUI.ov('${s.id}','lora',this.value)"><option value="">跟随全局</option><option value="none" ${ov.lora === 'none' ? 'selected' : ''}>不用 LoRA</option>${loras.map(l => `<option value="${H(l.filename)}" ${ov.lora === l.filename ? 'selected' : ''}>${H(l.filename)}</option>`).join('')}</select></label>
-            <label>强度 <input type="number" class="sq-num" step="0.05" value="${ov.lora_strength ?? ''}" onchange="SeqUI.ov('${s.id}','lora_strength',this.value)" /></label>
+            <div class="sq-loras">
+              <div class="sq-lora-row"><span class="sq-lbl">LoRA</span>
+                <select class="sq-mini sq-lora-sel" onchange="SeqUI.ov('${s.id}','lora',this.value)"><option value="">跟随全局</option><option value="none" ${ov.lora === 'none' ? 'selected' : ''}>不用 LoRA</option>${loras.map(l => `<option value="${H(l.filename)}" ${ov.lora === l.filename ? 'selected' : ''}>${H(l.filename)}</option>`).join('')}</select>
+                <input type="number" class="sq-num" step="0.05" value="${ov.lora_strength ?? ''}" placeholder="强度" title="强度" onchange="SeqUI.ov('${s.id}','lora_strength',this.value)" /></div>
+              ${ov.lora === 'none' ? '' : (ov.extra_loras || []).map((x, k) => `<div class="sq-lora-row"><span class="sq-lbl">+ ${k + 2}</span>
+                <select class="sq-mini sq-lora-sel" onchange="SeqUI.lora('${s.id}',${k},'file',this.value)"><option value="">（选一个 LoRA）</option>${loras.map(l => `<option value="${H(l.filename)}" ${x.file === l.filename ? 'selected' : ''}>${H(l.filename)}</option>`).join('')}</select>
+                <input type="number" class="sq-num" step="0.05" value="${x.strength ?? 1}" title="强度" onchange="SeqUI.lora('${s.id}',${k},'strength',this.value)" />
+                <button type="button" class="sq-x" title="去掉" onclick="SeqUI.lora('${s.id}',${k},'del')">×</button></div>`).join('')}
+              ${ov.lora === 'none' ? '' : `<button type="button" class="sq-add" onclick="SeqUI.lora('${s.id}',-1,'add')">+ 加 LoRA</button>
+              <span class="sq-sub">${(ov.extra_loras || []).length ? '本段的附加 LoRA 替换全局的附加 LoRA' : '不加就沿用全局的附加 LoRA'}</span>`}
+            </div>
             <label>步数 <input type="number" class="sq-num" value="${ov.steps ?? ''}" onchange="SeqUI.ov('${s.id}','steps',this.value)" /></label>
             <label>CFG <input type="number" class="sq-num" step="0.1" value="${ov.cfg ?? ''}" onchange="SeqUI.ov('${s.id}','cfg',this.value)" /></label>
             <label>shift <input class="sq-txt" value="${H(ov.shift ?? '')}" onchange="SeqUI.ov('${s.id}','shift',this.value)" /></label>
@@ -437,12 +454,52 @@
           </div>
           <textarea class="sq-ta" rows="2" placeholder="本段负面提示词（CFG>1 才生效；留空用全局）" oninput="SeqUI.segQuiet('${s.id}','neg',this.value)">${H(s.neg)}</textarea>
         </details>
-        ${s.out ? `<div class="sq-out"><video src="${H(s.out.body_url || s.out.raw_url)}" controls preload="metadata"></video><span class="sq-sub">${s.out.status === 'cached' ? '缓存' : '上次出片'}${s.out.ctx ? `（已去掉开头 ${s.out.ctx} 帧承接部分）` : ''}</span></div>` : ''}
+        ${s.out ? outHtml(s, i) : ''}
       </div>
     </div>`;
   }
 
+  // ------------------------------------------------------------------ versions (每次出片都保留，可切主线)
+  const viewTake = {};   // segment id → take key being previewed (not necessarily the main line)
+  function fmtTime(sec) {
+    const d = new Date((sec || 0) * 1000);
+    return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+  /** A continued segment whose main-line version was made from another version of the previous segment. */
+  function chainStale(s, i) {
+    const prev = i > 0 ? P.segs[i - 1] : null;
+    if (!prev || !(P.contEnabled && s.cont.on) || !s.out || !prev.out?.active) return false;
+    const t = (s.out.takes || []).find(x => x.key === s.out.active);
+    return !!(t && t.prev_key != null && t.prev_key !== prev.out.active);
+  }
+  function outHtml(s, i) {
+    const takes = s.out.takes || [];
+    const act = s.out.active;
+    const showKey = viewTake[s.id] && takes.some(t => t.key === viewTake[s.id]) ? viewTake[s.id] : act;
+    const shown = takes.find(t => t.key === showKey) || s.out;
+    const src = shown.body_url || shown.raw_url;
+    const isMain = showKey === act;
+    const chips = takes.map(t => `<button type="button" class="sq-take ${t.key === act ? 'main' : ''} ${t.key === showKey ? 'view' : ''}"
+        onclick="SeqUI.viewTake('${s.id}','${H(t.key)}')" title="${fmtTime(t.at)}${t.seed != null ? ' · 种子 ' + t.seed : ''}${t.reroll ? ' · 再抽' : ''}${t.key === act ? ' · 主线' : ''}">#${t.n}${t.key === act ? ' ★' : ''}</button>`).join('');
+    return `<div class="sq-out">
+        <video src="${H(src)}" controls preload="metadata"></video>
+        <div class="sq-takes">
+          ${takes.length > 1 ? `<span class="sq-lbl">版本</span>${chips}` : ''}
+          ${takes.length > 1 && !isMain ? `<button type="button" class="btn btn-sm btn-blue" onclick="SeqUI.pickTake('${s.id}','${H(showKey)}')">设为主线</button>` : ''}
+          <button type="button" class="btn btn-sm ${s.reroll ? 'btn-blue' : ''}" onclick="SeqUI.reroll('${s.id}')" title="参数不变，换个种子再出一版（旧版本都保留，可以随时切回来）">${s.reroll ? '✓ 下次运行再抽一次' : '🎲 再抽一次'}</button>
+        </div>
+        <span class="sq-sub">${isMain ? '主线' : `正在看 #${(takes.find(t => t.key === showKey) || {}).n} · 不是主线`}${shown.ctx ? `（已去掉开头 ${shown.ctx} 帧承接部分）` : ''}${chainStale(s, i) ? ' · <b class="sq-warn">上一段换了版本，本段需要重跑才接得上</b>' : ''}</span>
+      </div>`;
+  }
+
   // ------------------------------------------------------------------ signature (for 已出片/参数已改)
+  /** What a version remembers of its card, so switching to it brings its prompt/settings back. */
+  const SNAP_KEYS = ['type', 'seconds', 'prompt', 'neg', 'usePublic', 'first', 'last', 'assets', 'pubTrim', 'audio', 'refmods', 'ov', 'upscaleOff', 'cont'];
+  function snapOf(seg) {
+    const o = {};
+    SNAP_KEYS.forEach(k => { o[k] = JSON.parse(JSON.stringify(seg[k] ?? null)); });
+    return o;
+  }
   function sigOf(seg) {
     const idx = P.segs.indexOf(seg);
     const prev = idx > 0 ? P.segs[idx - 1] : null;
@@ -545,6 +602,7 @@
 
   // ------------------------------------------------------------------ drag reorder
   let dragId = null;
+  let aDrag = null;   // asset being dragged: {ctx: 'pub'|'seg', sid, aid}
 
   // ------------------------------------------------------------------ status from backend
   let live = null, liveTimer = 0;
@@ -565,7 +623,7 @@
       (d.segments || []).forEach(e => {
         const s = P.segs.find(x => x.id === e.id);
         if (!s) return;
-        const key = (e.body_url || '') + (e.mtime || '');
+        const key = (e.body_url || '') + (e.mtime || '') + (e.active || '') + ((e.takes || []).length);
         if (!s.out || s.out._k !== key) { s.out = Object.assign({}, e, { _k: key }); changed = true; }
       });
       if (changed) { save(); if (!box()?.contains(document.activeElement)) render(); }
@@ -717,6 +775,66 @@
       if ((s.prompt || '').trim() && !confirm(`删除第 ${P.segs.indexOf(s) + 1} 段？`)) return;
       P.segs = P.segs.filter(x => x.id !== id); save(); render();
     },
+    viewTake(id, key) { viewTake[id] = key; render(); },
+    async pickTake(id, key) {
+      const s = segById(id); if (!s || !s.out) return;
+      if (live?.running) return toast('正在出片，等这次跑完再切换版本');
+      try {
+        await apiJson('/api/seq/take/select', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: P.projectId, seg_id: id, key }) });
+      } catch (e) { return toast('切换失败：' + (e.message || e)); }
+      const t = (s.out.takes || []).find(x => x.key === key);
+      if (t?.ui_snap) SNAP_KEYS.forEach(k => { if (k in t.ui_snap && t.ui_snap[k] !== null) s[k] = JSON.parse(JSON.stringify(t.ui_snap[k])); });
+      s.lastSig = sigOf(s);
+      s.out.active = key; delete viewTake[id];
+      // segments continuing from this one were made from the old version: tick them so the next run re-renders them
+      const i = P.segs.indexOf(s);
+      const redo = [];
+      for (let j = i + 1; j < P.segs.length && P.contEnabled && P.segs[j].cont.on; j++) { P.segs[j].run = true; redo.push(j + 1); }
+      save(); render(); refreshStatus();
+      toast(`第 ${i + 1} 段主线换成 #${t?.n || ''}` + (redo.length ? `；承接它的第 ${redo.join('、')} 段已勾上运行，点生成会重跑并重新拼接` : '；点生成会重新拼接成片'));
+    },
+    reroll(id) {
+      const s = segById(id); if (!s) return;
+      s.reroll = !s.reroll;
+      if (s.reroll) s.run = true;
+      save(); render();
+    },
+    lora(id, k, act, v) {
+      const s = segById(id); if (!s) return;
+      const list = Array.isArray(s.ov.extra_loras) ? s.ov.extra_loras : (s.ov.extra_loras = []);
+      if (act === 'add') list.push({ file: '', strength: 1.0 });
+      else if (act === 'del') list.splice(k, 1);
+      else if (act === 'file') list[k].file = v;
+      else if (act === 'strength') list[k].strength = Number(v);
+      if (!list.length) delete s.ov.extra_loras;
+      save(); render();
+    },
+    aDragStart(e, ctx, sid, aid) {
+      e.stopPropagation();
+      aDrag = { ctx, sid, aid };
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', aid);
+      e.currentTarget.classList.add('dragging');
+    },
+    aDragOver(e, ctx, sid) {
+      if (!aDrag || aDrag.ctx !== ctx || aDrag.sid !== sid) return;
+      e.preventDefault(); e.stopPropagation();
+      e.dataTransfer.dropEffect = 'move';
+      document.querySelectorAll('.sq-asset.drag-over').forEach(n => { if (n !== e.currentTarget) n.classList.remove('drag-over'); });
+      if (e.currentTarget.dataset.aid !== aDrag.aid) e.currentTarget.classList.add('drag-over');
+    },
+    aDrop(e, ctx, sid, aid) {
+      if (!aDrag || aDrag.ctx !== ctx || aDrag.sid !== sid) return;
+      e.preventDefault(); e.stopPropagation();
+      const list = ctx === 'pub' ? P.pub.assets : segById(sid)?.assets;
+      const from = list ? list.findIndex(a => a.id === aDrag.aid) : -1, to = list ? list.findIndex(a => a.id === aid) : -1;
+      aDrag = null;
+      if (from < 0 || to < 0 || from === to) return render();
+      const [m] = list.splice(from, 1); list.splice(to, 0, m);
+      save(); render();   // render() renumbers <Picture n> etc. in every affected prompt
+    },
+    aDragEnd() { aDrag = null; document.querySelectorAll('.sq-asset.dragging,.sq-asset.drag-over').forEach(n => n.classList.remove('dragging', 'drag-over')); },
     dragStart(e, id) { dragId = id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); },
     dragOver(e) { if (dragId) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } },
     drop(e, id) {
@@ -857,16 +975,22 @@
           audio = { mode: 'lock', path: a ? a.path : '', start };
         }
         const prompt = [s.usePublic ? P.pub.prompt.trim() : '', (s.prompt || '').trim()].filter(Boolean).join('\n');
-        const ov = Object.assign({}, s.ov);
+        const ov = JSON.parse(JSON.stringify(s.ov || {}));
+        if (ov.lora === 'none') ov.extra_loras = [];
+        else if (Array.isArray(ov.extra_loras)) {
+          ov.extra_loras = ov.extra_loras.filter(x => x.file).map(x => ({ file: x.file, strength: Number(x.strength ?? 1) }));
+          if (!ov.extra_loras.length) delete ov.extra_loras;
+        }
         return {
           id: s.id, type: s.type, seconds: Number(s.seconds) || 5, prompt, prompt_neg: s.neg || '',
           run: !!s.run, continue_prev: cont, ctx: s.cont.ctx, redraw: cont && s.cont.mode === 'redraw' ? Number(s.cont.redraw) || 0.1 : 0,
           first_frame: s.first?.path || '', last_frame: s.last?.path || '', refs, audio,
           refmods: (s.refmods || []).map(r => ({ name: r.name, strength: r.strength, copies: 1 })),
           overrides: ov, upscale: s.upscaleOff ? 'off' : 'inherit',
+          reroll: !!(s.reroll && s.run), ui_snap: forSubmit ? snapOf(s) : undefined,
         };
       });
-      if (forSubmit) { P.segs.forEach(s => { if (s.run) s.lastSig = sigOf(s); }); save(); }
+      if (forSubmit) { P.segs.forEach(s => { if (s.run) { s.lastSig = sigOf(s); s.reroll = false; } }); save(); }
       const ui = JSON.parse(JSON.stringify(P));
       ui.segs.forEach(s => { delete s.out; });
       return { project_id: P.projectId, project_name: P.name, keep_tail: !!P.keepTail, seam_color: P.seamColor !== false, seam_bridge: P.seamBridge !== false, segments: segs, ui };

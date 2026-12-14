@@ -146,6 +146,37 @@ class RifeDiscoveryTests(unittest.TestCase):
         self.assertTrue(any("RIFE" in m for m in logs))
 
 
+class VersionTests(unittest.TestCase):
+    def test_old_single_result_manifest_becomes_one_version_keyed_by_fingerprint(self) -> None:
+        takes, active = segments.seg_takes({"fp": "abc", "raw": "x.mp4", "body": "x_body.mp4", "ctx": 22, "frames": 56})
+        self.assertEqual(active, "abc")  # successors keep their fingerprints: they were chained on "abc"
+        self.assertEqual([t["key"] for t in takes], ["abc"])
+
+    def test_select_switches_main_line_and_status_lists_every_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / segments.SEQ_SUBDIR / "p1"
+            proj.mkdir(parents=True)
+            for n in (1, 2):
+                (proj / f"s{n}.mp4").write_bytes(b"x")
+            takes = [{"key": "fpA", "fp": "fpA", "raw": str(proj / "s1.mp4"), "seed": 1},
+                     {"key": "fpA#2", "fp": "fpA", "raw": str(proj / "s2.mp4"), "seed": 2, "reroll": True}]
+            (proj / "manifest.json").write_text(json.dumps({"sA": {"fp": "fpA", "raw": takes[1]["raw"], "takes": takes,
+                                                                  "active": "fpA#2"}}), encoding="utf-8")
+            with patch.object(studio_app, "OUTPUT_DIR", Path(tmp)):
+                client = TestClient(studio_app.app)
+                st = client.get("/api/seq/status", params={"project_id": "p1"}).json()["segments"][0]
+                self.assertEqual(st["active"], "fpA#2")
+                self.assertEqual([t["n"] for t in st["takes"]], [1, 2])
+                r = client.post("/api/seq/take/select", json={"project_id": "p1", "seg_id": "sA", "key": "fpA"})
+                self.assertEqual(r.status_code, 200, r.text)
+                self.assertEqual(client.get("/api/seq/status", params={"project_id": "p1"}).json()["segments"][0]["active"], "fpA")
+                bad = client.post("/api/seq/take/select", json={"project_id": "p1", "seg_id": "sA", "key": "nope"})
+                self.assertEqual(bad.status_code, 400)
+            man = json.loads((proj / "manifest.json").read_text(encoding="utf-8"))["sA"]
+            self.assertEqual(man["raw"], takes[0]["raw"])  # the main-line fields follow the chosen version
+            self.assertEqual(len(man["takes"]), 2)  # nothing is deleted by switching
+
+
 class AppHookTests(unittest.TestCase):
     def test_video_request_accepts_a_sequence_and_status_route_exists(self) -> None:
         req = studio_app.VideoGenReq(video_submode="seq", seq={"project_id": "x", "segments": [{"id": "s1"}]})

@@ -4680,5 +4680,7 @@
   "原因": "reason",
   "片": "clip",
   "次": "times",
-  "单片": "single slice"
+  "单片": "single slice",
+  "分组": "grouped",
+  "暂不支持这种格式": "does not support this format yet"
 }

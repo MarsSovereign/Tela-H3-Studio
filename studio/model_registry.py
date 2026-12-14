@@ -763,6 +763,13 @@ def is_h3_related_filename(name_low: str) -> bool:
     return any(h in name_low for h in H3_FILENAME_HINTS)
 
 
+# Kohya-format H3 LoRAs: `lora_unet_blocks_0_attn_qkv_proj.lora_down.weight`, `lora_unet_audio_patch_proj...`.
+# They carry no H3 hint in the file name and use `_` where the native keys use `.`; tela 0.5.20 loads them.
+_KOHYA_H3_KEY_RE = re.compile(
+    r"^lora_unet_(?:diffusion_model_)?(?:blocks_\d+_(?:attn_qkv_proj|attn_out_proj|mlp_fc[12])|audio_patch_proj)\."
+)
+
+
 def is_non_h3_safetensors(file_name_low: str, keys: list[str]) -> bool:
     if any(kw in file_name_low for kw in NON_H3_MODEL_KEYWORDS):
         return True
@@ -772,6 +779,8 @@ def is_non_h3_safetensors(file_name_low: str, keys: list[str]) -> bool:
         for k in keys
     )
     if has_h3_keys:
+        return False
+    if any(_KOHYA_H3_KEY_RE.match(k) for k in keys[:200]):
         return False
     sample_keys = keys[:80]
     # Note: Diffusers-format H3 LoRAs (including pi-H3) can contain `transformer_blocks.`,
@@ -1339,6 +1348,10 @@ def inspect_text_encoder_header(
         return res
 
     keys = [k for k in header.keys() if k != "__metadata__"]
+    # ComfyUI grouped w4/w6 encoders (learned_compact layout, `*.weight_s_rel`): tela has no loader for them.
+    if any(k.endswith(".weight_s_rel") for k in keys):
+        res["reason"] = "ComfyUI 分组 w4/w6 编码器（weight_s_rel），Tela 暂不支持这种格式"
+        return res
     is_nvfp4 = (
         "nvfp4" in name_low
         or "awq" in name_low

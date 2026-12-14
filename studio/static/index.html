@@ -1245,6 +1245,8 @@
 </style>
 <link rel="stylesheet" href="/static/i18n.css" />
 <script src="/static/i18n.js"></script>
+<link rel="stylesheet" href="/static/segments.css" />
+<script src="/static/segments.js"></script>
 </head>
 <body>
 
@@ -2158,6 +2160,7 @@
         </div>
         <div class="stack" style="gap:10px;">
           <div class="seg" id="pVidSubSeg">
+            <button class="seg-item" data-val="seq" onclick="setVidSubmode('seq')">多段 (每段 文生/首帧/首尾帧/多参考 · 尾帧承接)</button>
             <button class="seg-item active" data-val="standard" onclick="setVidSubmode('standard')">文生 / 单图</button>
             <button class="seg-item" data-val="multiref" onclick="setVidSubmode('multiref')">多参合拍</button>
             <button class="seg-item" data-val="fl2va" onclick="setVidSubmode('fl2va')">首尾帧</button>
@@ -2165,6 +2168,7 @@
             <button class="seg-item" data-val="shots" onclick="setVidSubmode('shots')">故事板</button>
           </div>
           <div class="sub" id="pVidSubmodeHint" style="margin:-4px 0 2px;">适用：纯文生视频，或单张参考图延展生成（I2VA）。</div>
+          <div id="pv-seq-box" class="hidden"></div>
           <div id="pv-std-box">
             <div class="drop" id="pVidRefDrop" onclick="pickFile('vidSingle')">
               <div style="font-size:12.5px;font-weight:600;">+ 首帧 / 单图参考（可选，不传则纯文生）</div>
@@ -6045,6 +6049,7 @@ function updateStepSummaries() {
   const vidParts = [];
   if (state.video.submode === 'multiref') vidParts.push(`多参 ${(state.video.multiItems || []).length}项`);
   else if (state.video.submode === 'fl2va') vidParts.push(`首尾帧 ${(state.video.firstPath ? 1 : 0) + (state.video.lastPath ? 1 : 0)}/2`);
+  else if (state.video.submode === 'seq') vidParts.push(`多段 ${window.SeqUI ? document.querySelectorAll('#pv-seq-box .sq-card').length : 0}段`);
   else if (state.video.submode === 'shots') {
     const shCnt = (state.video.shots || []).length;
     const imgCnt = (state.video.firstPath ? 1 : 0) + (state.video.lastPath ? 1 : 0)
@@ -6052,7 +6057,7 @@ function updateStepSummaries() {
     vidParts.push(`故事板 ${shCnt}镜` + (imgCnt ? ` · ${imgCnt}图` : ''));
   }
   else vidParts.push(state.video.singlePath ? '单图 ✓' : '纯文生');
-  if (state.video.submode !== 'shots') vidParts.push(state.video.prompt?.trim() ? '提示词 ✓' : '待写词');
+  if (state.video.submode !== 'shots' && state.video.submode !== 'seq') vidParts.push(state.video.prompt?.trim() ? '提示词 ✓' : '待写词');
   if (state.video.controlnet && state.video.controlnet !== 'off') vidParts.push('CN');
   setCardSummary('pv-2', vidParts.join(' · '));
   const vSize = getActiveCanvasSize('video');
@@ -6449,18 +6454,21 @@ function setVidSubmode(sub) {
     fl2va: '适用：已有起始首帧图或结束尾帧图，精准控制起止画面过渡（I2VA / FL2VA / L2VA）。',
     inpaint: '适用：基于原视频底板（--canvas）与遮罩做局部替换或面部精修（保留原音轨）。',
     shots: '适用：按镜头卡片拆分脚本；支持逐镜单独抽卡（单抽本镜）、接上镜尾帧或整条自动拆镜导出。',
+    seq: '一段一段跑：每段可选文生/首帧/首尾帧/多参考，可接上一段最后几帧（画面和声音都接上），最后自动拼成一条。',
   };
   ['bVidSubmodeHint', 'pVidSubmodeHint'].forEach(hid => {
     const hEl = document.getElementById(hid);
     if (hEl) hEl.textContent = subHints[sub] || '';
   });
-  const map = { std: 'standard', multi: 'multiref', fl: 'fl2va', inp: 'inpaint', shots: 'shots' };
+  const map = { std: 'standard', multi: 'multiref', fl: 'fl2va', inp: 'inpaint', shots: 'shots', seq: 'seq' };
   Object.keys(map).forEach(k => {
     document.getElementById('bv-' + k + '-box')?.classList.toggle('hidden', map[k] !== sub);
     document.getElementById('pv-' + k + '-box')?.classList.toggle('hidden', map[k] !== sub);
   });
   document.getElementById('bVidPromptCard')?.classList.toggle('hidden', sub === 'shots');
-  document.getElementById('pVidPromptWrap')?.classList.toggle('hidden', sub === 'shots');
+  document.getElementById('pVidPromptWrap')?.classList.toggle('hidden', sub === 'shots' || sub === 'seq');
+  document.body?.classList?.toggle('vid-seq', sub === 'seq');  // 多段: per-segment duration/refs replace the global ones
+  if (sub === 'seq') window.SeqUI?.render();
   updateVidRefmodVisibility();
   if (sub === 'shots') setShotsMode(state.video.shotsMode || 'frames', { silent: true });
   if (!expertOverride) {
@@ -10057,7 +10065,8 @@ function buildTaskPayload(forSubmit = false) {
       ref_cache: isPro ? (document.getElementById('pvRefCache')?.value || 'off') : 'off',
       crf: isPro ? Math.round(numOr(document.getElementById('pvCrf').value, 16)) : 16,
       pix_fmt: isPro ? document.getElementById('pvPixFmt').value : 'yuv420p',
-      prompt: vsub === 'shots' ? '' : state.video.prompt,
+      prompt: vsub === 'shots' ? '' : (vsub === 'seq' ? (window.SeqUI?.summaryPrompt() || '') : state.video.prompt),
+      seq: vsub === 'seq' ? (window.SeqUI?.payload(forSubmit) || null) : null,
       prompt_neg: carrySampling ? (document.getElementById('pvNeg')?.value || '') : '',
       keep_raw_prompt: isPro ? document.getElementById('pvKeepRaw').checked : false,
       video_submode: vsub,
@@ -10076,14 +10085,14 @@ function buildTaskPayload(forSubmit = false) {
       denoise: vsub === 'inpaint' ? (Number(state.video.denoise) || 0.85) : 0.85,
       diff_diffusion: vsub === 'inpaint' ? (state.video.diffDiffusion || 'auto') : 'auto',
       facefix: vsub === 'inpaint' ? !!state.video.facefix : false,
-      refmods: (vsub !== 'shots' || isShotsRefmod) ? _normalizeRefmodItems(state.video.refmods) : [],
+      refmods: ((vsub !== 'shots' && vsub !== 'seq') || isShotsRefmod) ? _normalizeRefmodItems(state.video.refmods) : [],
       shots: cleanShots,
       shots_follow_first: state.video.shotsFollowFirst !== false,
       shots_split_export: !!state.video.shotsSplitExport,
       aspect: state.video.aspect,
       mp: state.video.mp,
       size: state.video.aspect === 'custom' ? getActiveCanvasSize('video') : '',
-      seconds: state.video.seconds,
+      seconds: vsub === 'seq' ? Math.max(1, window.SeqUI?.totalSeconds() || 5) : state.video.seconds,
       sampler: carrySampling ? document.getElementById('pvSampler').value : 'auto',
       steps: carrySampling ? Math.round(numOr(document.getElementById('pvSteps').value, 0)) : 0,
       cfg: carrySampling ? (Number(document.getElementById('pvCfg').value) || 1.0) : 1.0,
@@ -10658,7 +10667,10 @@ async function submitGeneration(skipWarningConfirm = false, queueMode = false) {
           return toast('开启局部精修 (--facefix) 请同时上传黑白遮罩 (--mask)');
         }
       }
-      if (vsub === 'shots') {
+      if (vsub === 'seq') {
+        const msgs = window.SeqUI ? window.SeqUI.validate() : ['多段编辑器没加载'];
+        if (msgs.length) return toast(msgs.length > 1 ? `${msgs[0]}（还有 ${msgs.length - 1} 处）` : msgs[0]);
+      } else if (vsub === 'shots') {
         const hasShot = (state.video.shots || []).some(s => (s.prompt || '').trim());
         if (!hasShot) {
           if (mode === 'pro') expandStep('pv-2');
@@ -11618,7 +11630,8 @@ function applyMetaParamsToWorkspace(kind, p) {
     }
     if (p.video_submode != null || p.ref_image != null || p.canvas_path != null) {
       // Legacy entries without video_submode must fall back to standard, not keep stale UI
-      const sub = ['standard', 'multiref', 'fl2va', 'inpaint', 'shots'].includes(p.video_submode) ? p.video_submode : 'standard';
+      const sub = ['standard', 'multiref', 'fl2va', 'inpaint', 'shots', 'seq'].includes(p.video_submode) ? p.video_submode : 'standard';
+      if (sub === 'seq' && window.SeqUI) window.SeqUI.fromParams(p);  // 多段: restore the whole project from the record
       setVidSubmode(sub);
     }
     if (Array.isArray(p.shots) && p.shots.length) {
@@ -14056,6 +14069,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   schedulePreview(true);
   syncLayoutStickyOffsets();
   startHwWatch();
+  window.SeqUI?.init();
   if (appStatus?.config?.auto_check_update !== false) {
     checkStudioUpdate(false, { silent: true });
   }

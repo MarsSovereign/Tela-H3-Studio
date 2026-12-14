@@ -43,6 +43,10 @@ def _make_valid_release_zip(dst: Path, version_tag: str = "0.3.7", extra_files: 
             ROOT / "studio/skills/h3-prompt-writing/references/ref-en.txt"
         ).read_bytes(),
         "studio/updater.py": (ROOT / "studio/updater.py").read_bytes(),
+        "studio/segments.py": (ROOT / "studio/segments.py").read_bytes(),
+        "studio/seq_bridge.py": (ROOT / "studio/seq_bridge.py").read_bytes(),
+        "studio/static/segments.js": (ROOT / "studio/static/segments.js").read_bytes(),
+        "studio/static/segments.css": (ROOT / "studio/static/segments.css").read_bytes(),
         "studio/i18n.py": b"# i18n\n",
         "studio/model_registry.py": b"# registry\n",
         "studio/task_queue.py": b"# task queue\n",

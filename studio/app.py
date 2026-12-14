@@ -10069,6 +10069,8 @@ class VideoGenReq(BaseModel):
     dials: list[Any] = []
     extra_args: str = ""
     expert_override: bool = False
+    seq: dict[str, Any] | None = None  # multi-segment project (studio/segments.py); only read when video_submode == "seq"
+    seg_inject: dict[str, Any] | None = None  # set by segments.py per segment: tela cmd rewrite (canvas/mask/audio)
 
 
 class SwapGenReq(BaseModel):
@@ -15057,6 +15059,16 @@ def _worker_gen_video(
     requested_seed: int | None = None,
 ) -> dict[str, Any]:
     doc = _refresh_doc_if_queued_stale(cfg, doc)
+    if req.seq and (req.video_submode or "").strip().lower() == "seq":  # multi-segment: one tela call per segment
+        from studio import segments as _segs
+        return _segs.run_sequence(req, cfg, doc, {
+            "log": TASKS.log, "worker": _worker_gen_video, "ffmpeg": find_tool("ffmpeg"), "ffprobe": find_tool("ffprobe"),
+            "output_dir": OUTPUT_DIR, "seconds_to_frames": seconds_to_h3_frames, "resolve_video_size": resolve_video_size,
+            "resolve_out_path": resolve_out_path, "outputs_url": lambda p: outputs_url(p, OUTPUT_DIR),
+            "write_meta": _write_output_meta, "record_last_run": _record_last_run,
+            "canceled": lambda: TASKS.cancel_flag,
+            "model_roots": [p for p in [cfg.get("models_dir")] + _fallback_model_roots(cfg, doc) if p],
+        })
     raw_req_seed = int(req.seed if req.seed is not None else -1)
     orig_seed = raw_req_seed if requested_seed is None else int(requested_seed)
     actual_seed = _resolve_runtime_seed(raw_req_seed)
@@ -15262,6 +15274,9 @@ def _worker_gen_video(
             is_preview=False,
         )
         _raise_if_plan_blocked(plan)
+        if req.seg_inject:  # multi-segment continuation: canvas/mask/audio rewrite for this segment
+            from studio import segments as _segs
+            plan["cmd"] = _segs.inject_cmd(list(plan["cmd"]), req.seg_inject)
 
         eff = plan["effective"]
         effective_ckpt = eff["checkpoint"]
@@ -15961,6 +15976,93 @@ def api_gen_video(req: VideoGenReq) -> dict[str, Any]:
     record_session_prompt("video", req.prompt)
     doc = _get_doc_for_enqueue(cfg)
     return _enqueue_render_batch("video", req, cfg, doc, source="webui")
+
+
+@app.get("/api/seq/status")  # multi-segment: cached result + live progress per segment
+def api_seq_status(project_id: str = "") -> dict[str, Any]:
+    from studio import segments as _segs
+    man = OUTPUT_DIR / _segs.SEQ_SUBDIR / _segs.safe_id(project_id) / "manifest.json"
+    try:
+        data = json.loads(man.read_text(encoding="utf-8")) if man.is_file() else {}
+    except (OSError, json.JSONDecodeError):
+        data = {}
+    out = []
+    for sid, e in data.items():
+        raw, body = Path(e.get("raw") or ""), Path(e.get("body") or "")
+        if not raw.is_file():
+            continue
+        out.append({
+            "id": sid, "ctx": e.get("ctx", 0), "frames": e.get("frames", 0), "mtime": int(raw.stat().st_mtime),
+            "raw_url": outputs_url(raw, OUTPUT_DIR), "body_url": outputs_url(body, OUTPUT_DIR) if body.is_file() else "",
+        })
+    prog_p = man.parent / "progress.json"
+    try:
+        progress = json.loads(prog_p.read_text(encoding="utf-8")) if prog_p.is_file() else None
+    except (OSError, json.JSONDecodeError):
+        progress = None
+    if progress and progress.get("running"):
+        progress["hud"] = TASKS.progress_text if TASKS.running else ""
+        if not TASKS.running:  # process died mid-run (restart / crash): the file never got its finish()
+            progress.update(running=False, stage="error", error=progress.get("error") or "interrupted")
+    return {"ok": True, "segments": out, "progress": progress, "now": time.time()}
+
+
+class SeqPackExportReq(BaseModel):
+    ui: dict[str, Any]
+
+
+def _seq_store_upload(filename: str, content: bytes) -> dict[str, Any]:
+    """Multi-segment: same deduplicating store as /api/upload, for media unpacked from a project pack."""
+    ext = re.sub(r"[^a-z0-9.]", "", Path(filename or "media.bin").suffix.lower())
+    if not ext.startswith("."):
+        ext = ".bin"
+    digest = hashlib.sha256(content).hexdigest()
+    uploads_dir = OUTPUT_DIR / "uploads"
+    uploads_dir.mkdir(parents=True, exist_ok=True)
+    with _UPLOAD_INDEX_LOCK:
+        existing = _find_or_register_upload_by_hash(uploads_dir, digest, ext, len(content))
+        if existing is not None:
+            dst = existing
+        else:
+            stem = re.sub(r"[^a-zA-Z0-9_-]", "_", Path(filename or "media").stem).strip("_")[:40] or "media"
+            dst = uploads_dir / f"{datetime.datetime.now().strftime('%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}_{stem}{ext}"
+            dst.write_bytes(content)
+            idx = _load_upload_hash_index(uploads_dir)
+            idx[digest] = dst.name
+            _save_upload_hash_index(uploads_dir, idx)
+    return {"path": str(dst), "url": f"/outputs/uploads/{dst.name}"}
+
+
+@app.post("/api/seq/pack/export")  # multi-segment: project + all media as one zip
+def api_seq_pack_export(req: SeqPackExportReq) -> dict[str, Any]:
+    from studio import segments as _segs
+    try:
+        res = _segs.export_pack(req.ui, OUTPUT_DIR / _segs.PACK_SUBDIR)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    res["url"] = outputs_url(Path(res["path"]), OUTPUT_DIR)
+    return {"ok": True, **res}
+
+
+@app.post("/api/seq/pack/import")
+async def api_seq_pack_import(file: UploadFile = File(...)) -> dict[str, Any]:
+    from studio import segments as _segs
+    tmp_dir = OUTPUT_DIR / _segs.PACK_SUBDIR / "_import"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    tmp = tmp_dir / f"{uuid.uuid4().hex}.zip"
+    try:
+        with tmp.open("wb") as fh:
+            while True:
+                chunk = await file.read(8 * 1024 * 1024)
+                if not chunk:
+                    break
+                fh.write(chunk)
+        res = _segs.import_pack(tmp, _seq_store_upload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        tmp.unlink(missing_ok=True)
+    return {"ok": True, **res}
 
 
 @app.post("/api/generate/swap")

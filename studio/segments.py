@@ -791,6 +791,9 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
     if not bodies:
         raise RuntimeError("多段：没有任何一段有成片")
     name = safe_id(seq.get("project_name") or pid)
+    if not seq.get("export_film"):
+        # a normal run hands back only the segments that ran; the whole film is joined by 工程 ▾ → 导出整片
+        return _emit_segments(req, base, segs, results, name, out_root, deps, ffprobe, log, pid)
     final = deps["resolve_out_path"](out_root, str(base.out_name or ""), f"{name}_{len(bodies)}段.mp4", ".mp4")
     work_dir = proj_dir / "work"
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -838,6 +841,42 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
         "size": f"{info['width']}x{info['height']}",
         "seconds": round(info["frames"] / FPS, 2),
         "seq": {"project_id": pid, "segments": results},
+    }
+
+
+def _emit_segments(req: Any, base: Any, segs: list[dict[str, Any]], results: list[dict[str, Any]], name: str,
+                   out_root: Path, deps: dict[str, Any], ffprobe: str, log: Callable[[str], None], pid: str) -> dict[str, Any]:
+    """Copy each segment that was ticked to run this time into videos/ as its own clip (continuation lead-in removed)."""
+    import datetime as _dt
+    ran = [r for r in results if r.get("body") and segs[r["index"]].get("run", True)]
+    if not ran:
+        raise RuntimeError("这一轮没有勾选「运行」的段。想把已有的段拼成整片，请用「工程 ▾ → 导出整片」。")
+    outs: list[dict[str, Any]] = []
+    for r in ran:
+        no = r["index"] + 1
+        dst = deps["resolve_out_path"](out_root, "", f"{name}_第{no}段.mp4", ".mp4")
+        shutil.copyfile(r["body"], dst)
+        info = probe(ffprobe, dst)
+        seg = segs[r["index"]]
+        try:
+            deps["write_meta"](dst, {
+                "kind": "video", "created_at": _dt.datetime.now().isoformat(timespec="seconds"),
+                "checkpoint": str(base.checkpoint), "lora": str(base.lora), "size": f"{info['width']}x{info['height']}",
+                "seconds": round(info["frames"] / FPS, 2), "frames": info["frames"], "seed": base.seed,
+                "prompt": str(seg.get("prompt") or ""), "params": req.model_dump(), "seq_segments": results,
+            })
+        except Exception as exc:  # noqa: BLE001 — metadata is best effort
+            log(f"[多段] 写入成片信息失败（不影响成片）：{exc}")
+        log(f"[多段] ✅ 第 {no} 段 → {dst.name}（{info['frames']} 帧 · {info['frames'] / FPS:.2f} 秒）")
+        outs.append({"path": dst, "info": info})
+    last = outs[-1]
+    final, info = last["path"], last["info"]
+    rel = final.resolve().relative_to(out_root.resolve()).as_posix()
+    log(f"[多段] 本轮出了 {len(outs)} 段（单独的片段，没有拼接）。要整片请用「工程 ▾ → 导出整片」。")
+    return {
+        "kind": "video", "path": str(final), "url": deps["outputs_url"](final) or f"/outputs/videos/{rel}",
+        "name": final.name, "rel": rel, "output_rel": rel, "size": f"{info['width']}x{info['height']}",
+        "seconds": round(info["frames"] / FPS, 2), "seq": {"project_id": pid, "segments": results},
     }
 
 

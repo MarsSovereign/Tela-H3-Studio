@@ -4973,5 +4973,18 @@
   "段已勾上运行，点生成会重跑并重新拼接": ") are ticked to run; Generate re-renders them and re-joins the film",
   "点生成会重新拼接成片": "Generate re-joins the film",
   "正在出片": "A render is running",
-  "等这次跑完再切换版本": "switch versions after it finishes"
+  "等这次跑完再切换版本": "switch versions after it finishes",
+  "导出整片": "Export film",
+  "把每段当前的主线版本拼成整片（接缝调色 + 补帧），不重跑任何段": "Join every segment's main version into one film (seam colour + seam frames); nothing is re-rendered",
+  "生成只跑勾选「运行」的段（参数没变直接用缓存），每段单独出片，不拼接；满意后点「导出整片」把各段的主线版本拼成整片。": "Generate runs only the ticked segments (unchanged ones come from cache) and outputs each segment on its own, without joining. When you're happy, use Export film to join the main versions.",
+  "生成只跑勾选": "Generate runs only the ticked",
+  "的段（参数没变直接用缓存），每段单独出片，不拼接；满意后点": "segments (unchanged ones come from cache) and outputs each on its own, without joining. When you're happy, use",
+  "把各段的主线版本拼成整片。": "to join the main versions into one film.",
+  "还没有任何一段出过片，没法导出整片": "No segment has been rendered yet, so there is nothing to export",
+  "正在出片，等这次跑完再导出整片": "A render is running; export the film after it finishes",
+  "段还没出过片，不进整片": " has not been rendered and is left out",
+  "段是接着上一段旧版本出的，接缝可能对不上": " was made from an older version of the previous segment; the seam may not match",
+  "段改过参数还没重跑，会用上次的成片": " has changed settings but was not re-run; its last render is used",
+  "导出整片（用每段当前的主线版本，不重跑）：": "Export film (each segment's current main version, nothing re-rendered):",
+  "继续导出？": "Export anyway?"
 }

@@ -203,6 +203,7 @@
         <label class="sq-chk" title="连着承接的几段，颜色整体对齐这一串的第一段（防止越往后越亮、越艳），接缝处剩下的差距在前后各 1 秒内抹平。硬切的段不动。"><input type="checkbox" ${P.seamColor !== false ? 'checked' : ''} onchange="SeqUI.set('seamColor', this.checked)" /> 接缝调色</label>
         <label class="sq-chk" title="用 RIFE 重画每个承接接缝前后各 2 帧，动作的一下突变变成平滑过渡（借用 ComfyUI 的 Python 和 RIFE 模型，几秒钟）。硬切的段不动。"><input type="checkbox" ${P.seamBridge !== false ? 'checked' : ''} onchange="SeqUI.set('seamBridge', this.checked)" /> 接缝补帧</label>
         <label class="sq-chk" title="勾选：承接段多出来的尾巴也保留（成片稍长）；不勾：每段严格按设定秒数裁剪"><input type="checkbox" ${P.keepTail ? 'checked' : ''} onchange="SeqUI.set('keepTail', this.checked)" /> 保留尾帧</label>
+        <button type="button" class="btn btn-sm" onclick="SeqUI.exportFilm()" title="把每段当前的主线版本拼成整片（接缝调色 + 补帧），不重跑任何段">导出整片</button>
         <button type="button" class="btn btn-sm" onclick="SeqUI.menu(event)">工程 ▾</button>
       </div>
       <div class="sq-live-slot">${liveBar()}</div>
@@ -210,7 +211,7 @@
       <div class="sq-list">${segsHtml}</div>
       <div class="sq-foot">
         <button type="button" class="btn btn-sm btn-blue" onclick="SeqUI.addSeg()">+ 添加一段</button>
-        <span class="sq-hint">勾选「运行」的段会重跑（参数没变会直接用缓存）；不勾的段沿用上次的成片参与拼接。</span>
+        <span class="sq-hint">生成只跑勾选「运行」的段（参数没变直接用缓存），每段单独出片，不拼接；满意后点「导出整片」把各段的主线版本拼成整片。</span>
       </div>`;
     // long LoRA lists: same in-list search as the main LoRA dropdowns
     if (typeof enhanceSearchSelect === 'function') el.querySelectorAll('.sq-lora-sel').forEach(sel => enhanceSearchSelect(sel));
@@ -602,6 +603,7 @@
 
   // ------------------------------------------------------------------ drag reorder
   let dragId = null;
+  let exportMode = false;   // 导出整片: next submit joins the main-line versions, renders nothing
   let aDrag = null;   // asset being dragged: {ctx: 'pub'|'seg', sid, aid}
 
   // ------------------------------------------------------------------ status from backend
@@ -775,6 +777,20 @@
       if ((s.prompt || '').trim() && !confirm(`删除第 ${P.segs.indexOf(s) + 1} 段？`)) return;
       P.segs = P.segs.filter(x => x.id !== id); save(); render();
     },
+    async exportFilm() {
+      if (live?.running) return toast('正在出片，等这次跑完再导出整片');
+      const have = P.segs.filter(s => s.out);
+      if (!have.length) return toast('还没有任何一段出过片，没法导出整片');
+      const notes = [];
+      P.segs.forEach((s, i) => {
+        if (!s.out) notes.push(`第 ${i + 1} 段还没出过片，不进整片`);
+        else if (chainStale(s, i)) notes.push(`第 ${i + 1} 段是接着上一段旧版本出的，接缝可能对不上`);
+        else if (s.lastSig && s.lastSig !== sigOf(s)) notes.push(`第 ${i + 1} 段改过参数还没重跑，会用上次的成片`);
+      });
+      if (notes.length && !confirm('导出整片（用每段当前的主线版本，不重跑）：\n\n' + notes.join('\n') + '\n\n继续导出？')) return;
+      exportMode = true;
+      try { await submitGeneration(); } finally { exportMode = false; }
+    },
     viewTake(id, key) { viewTake[id] = key; render(); },
     async pickTake(id, key) {
       const s = segById(id); if (!s || !s.out) return;
@@ -854,7 +870,7 @@
       document.querySelector('.sq-menu')?.remove();
       const m = document.createElement('div');
       m.className = 'sq-menu';
-      m.innerHTML = `<div data-a="pexp" title="工程 + 所有用到的图片、视频、音频打成一个 zip，换电脑或发给别人都能直接导入">导出工程包（含素材 .zip）</div><div data-a="pimp">导入工程包 (.zip)</div><div class="sq-menu-sep"></div><div data-a="exp" title="只有段落和参数，素材还指向这台电脑上的文件">只导出工程 JSON（不含素材）</div><div data-a="imp">导入工程 / 故事板 JSON</div><div data-a="expand">全部展开</div><div data-a="fold">全部折叠</div><div data-a="new">新建空工程</div>`;
+      m.innerHTML = `<div data-a="film" title="把每段当前的主线版本拼成整片（接缝调色 + 补帧），不重跑任何段">导出整片</div><div class="sq-menu-sep"></div><div data-a="pexp" title="工程 + 所有用到的图片、视频、音频打成一个 zip，换电脑或发给别人都能直接导入">导出工程包（含素材 .zip）</div><div data-a="pimp">导入工程包 (.zip)</div><div class="sq-menu-sep"></div><div data-a="exp" title="只有段落和参数，素材还指向这台电脑上的文件">只导出工程 JSON（不含素材）</div><div data-a="imp">导入工程 / 故事板 JSON</div><div data-a="expand">全部展开</div><div data-a="fold">全部折叠</div><div data-a="new">新建空工程</div>`;
       const r = e.target.getBoundingClientRect();
       m.style.left = Math.max(8, r.right - 250) + 'px'; m.style.top = (r.bottom + 4) + 'px';
       document.body.appendChild(m);
@@ -862,6 +878,7 @@
       setTimeout(() => document.addEventListener('click', off), 0);
       m.addEventListener('click', async (ev) => {
         const a = ev.target.dataset.a;
+        if (a === 'film') { off(); api.exportFilm(); return; }
         if (a === 'pexp') { off(); api.exportPack(); return; }
         if (a === 'pimp') { off(); api.importPack(); return; }
         if (a === 'exp') {
@@ -936,6 +953,7 @@
       save(); render(); toast(`已导入 ${P.segs.length} 段`);
     },
     validate() {
+      if (exportMode) return P.segs.some(s => s.out) ? [] : ['还没有任何一段出过片，没法导出整片'];
       const msgs = [];
       const run = P.segs.filter(s => s.run);
       if (!run.length) msgs.push('没有勾选「运行」的段');
@@ -960,6 +978,7 @@
     payload(forSubmit) {
       P.segs.forEach(reconcileTags);
       chainPublicTrims();
+      const film = exportMode;
       const segs = P.segs.map((s, i) => {
         const cont = i > 0 && P.contEnabled && s.cont.on;
         const refs = refsOf(s).map(r => {
@@ -983,17 +1002,17 @@
         }
         return {
           id: s.id, type: s.type, seconds: Number(s.seconds) || 5, prompt, prompt_neg: s.neg || '',
-          run: !!s.run, continue_prev: cont, ctx: s.cont.ctx, redraw: cont && s.cont.mode === 'redraw' ? Number(s.cont.redraw) || 0.1 : 0,
+          run: film ? false : !!s.run, continue_prev: cont, ctx: s.cont.ctx, redraw: cont && s.cont.mode === 'redraw' ? Number(s.cont.redraw) || 0.1 : 0,
           first_frame: s.first?.path || '', last_frame: s.last?.path || '', refs, audio,
           refmods: (s.refmods || []).map(r => ({ name: r.name, strength: r.strength, copies: 1 })),
           overrides: ov, upscale: s.upscaleOff ? 'off' : 'inherit',
-          reroll: !!(s.reroll && s.run), ui_snap: forSubmit ? snapOf(s) : undefined,
+          reroll: !film && !!(s.reroll && s.run), ui_snap: forSubmit && !film ? snapOf(s) : undefined,
         };
       });
-      if (forSubmit) { P.segs.forEach(s => { if (s.run) { s.lastSig = sigOf(s); s.reroll = false; } }); save(); }
+      if (forSubmit && !film) { P.segs.forEach(s => { if (s.run) { s.lastSig = sigOf(s); s.reroll = false; } }); save(); }
       const ui = JSON.parse(JSON.stringify(P));
       ui.segs.forEach(s => { delete s.out; });
-      return { project_id: P.projectId, project_name: P.name, keep_tail: !!P.keepTail, seam_color: P.seamColor !== false, seam_bridge: P.seamBridge !== false, segments: segs, ui };
+      return { project_id: P.projectId, project_name: P.name, keep_tail: !!P.keepTail, seam_color: P.seamColor !== false, seam_bridge: P.seamBridge !== false, segments: segs, ui, export_film: film };
     },
     /** Gallery「复用参数」: restore a 多段 run exactly, or turn an old single-mode / storyboard task into segments. */
     fromParams(p) {

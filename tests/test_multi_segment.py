@@ -177,6 +177,34 @@ class VersionTests(unittest.TestCase):
             self.assertEqual(len(man["takes"]), 2)  # nothing is deleted by switching
 
 
+class OutputTests(unittest.TestCase):
+    def test_normal_run_outputs_only_the_segments_that_ran_without_joining(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            out_root = tmp_p / "videos"
+            out_root.mkdir()
+            bodies = []
+            for n in (1, 2):
+                b = tmp_p / f"seg{n}_body.mp4"
+                b.write_bytes(f"clip{n}".encode())
+                bodies.append(b)
+            segs = [{"id": "a", "run": False, "prompt": "one"}, {"id": "b", "run": True, "prompt": "two"}]
+            results = [{"id": "a", "index": 0, "status": "cached", "body": str(bodies[0])},
+                       {"id": "b", "index": 1, "status": "rendered", "body": str(bodies[1])}]
+            base = types.SimpleNamespace(checkpoint="ck", lora="none", seed=1)
+            req = types.SimpleNamespace(model_dump=lambda: {})
+            deps = {"resolve_out_path": lambda root, _n, default, _e: root / default, "write_meta": lambda *a: None,
+                    "outputs_url": lambda p: "/outputs/videos/" + p.name}
+            with patch.object(segments, "probe", return_value={"frames": 34, "width": 512, "height": 512}):
+                res = segments._emit_segments(req, base, segs, results, "proj", out_root, deps, "ffprobe", lambda m: None, "p")
+            self.assertEqual(sorted(p.name for p in out_root.iterdir()), ["proj_第2段.mp4"])  # segment 1 did not run
+            self.assertEqual((out_root / "proj_第2段.mp4").read_bytes(), b"clip2")
+            self.assertEqual(res["name"], "proj_第2段.mp4")
+            with self.assertRaises(RuntimeError):
+                segments._emit_segments(req, base, [dict(s, run=False) for s in segs], results, "proj", out_root, deps,
+                                        "ffprobe", lambda m: None, "p")
+
+
 class AppHookTests(unittest.TestCase):
     def test_video_request_accepts_a_sequence_and_status_route_exists(self) -> None:
         req = studio_app.VideoGenReq(video_submode="seq", seq={"project_id": "x", "segments": [{"id": "s1"}]})

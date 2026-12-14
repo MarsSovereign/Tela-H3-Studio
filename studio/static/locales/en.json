@@ -4680,5 +4680,9 @@
   "原因": "reason",
   "片": "clip",
   "次": "times",
-  "单片": "single slice"
+  "单片": "single slice",
+  "搜索": "Search",
+  "空格分隔多个词": "separate several words with spaces",
+  "搜索（空格分隔多个词）": "Search (separate several words with spaces)",
+  "没有匹配项": "No matches"
 }

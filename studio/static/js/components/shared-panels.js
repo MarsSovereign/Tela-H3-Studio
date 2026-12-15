@@ -187,6 +187,7 @@ export function populateModelSelectors() {
   const teHtml = (tes.length && !tes.some(t => t.is_official) ? '' : `<option value="">默认 Qwen3-VL 32B INT8</option>`) +
     tes.map(t => `<option value="${esc(t.filename)}">${esc(t.label)} (${t.size_gb}G)</option>`).join('');
   ['pvTextEnc', 'psTextEnc', 'piTextEnc'].forEach(id => _spFillKeep(id, teHtml, ''));
+  globalThis.marsAfterFillTextEnc?.();  // Local: Ideogram 4.6 uses its own 8B encoders
 
   const vaeHtml = `<option value="auto">自动（优先 Ostris 2D 去网格）</option>` +
     vaes.map(v => `<option value="${esc(v.filename)}">${esc(v.label)}</option>`).join('') +

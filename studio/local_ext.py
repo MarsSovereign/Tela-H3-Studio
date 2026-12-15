@@ -302,17 +302,35 @@ def _ideo_files(root: Path, sub: str, want) -> list[Path]:
 def ideogram_scan(cfg: dict[str, Any]) -> dict[str, Any]:
     dits: list[dict[str, Any]] = []
     loras: list[dict[str, Any]] = []
-    has_te = has_vae = False
+    tes: list[dict[str, Any]] = []
+    has_vae = False
     for root in _local_model_roots(cfg):
         for p in _ideo_files(root, "diffusion_models", lambda p: "ideogram" in p.name.lower()):
             dits.append({"filename": p.name, "path": str(p), "size_gb": round(p.stat().st_size / 1024**3, 1)})
         # DiT LoRAs only: the "magic prompt" LoRA is for the Qwen3-VL text model, not for rendering.
         for p in _ideo_files(root, "loras", lambda p: "ideogram" in str(p).lower() and "qwen3vl" not in p.name.lower()):
             loras.append({"filename": p.name, "path": str(p), "size_gb": round(p.stat().st_size / 1024**3, 2)})
-        has_te = has_te or bool(_ideo_files(root, "text_encoders", lambda p: p.name.lower().startswith("qwen3vl_8b")))
+        # Ideogram reads Qwen3-VL-8B (Studio's encoder list holds the H3 32B ones only)
+        for p in _ideo_files(root, "text_encoders", lambda p: p.name.lower().startswith("qwen3vl_8b")):
+            if not any(t["filename"] == p.name for t in tes):
+                kind = "BF16" if "bf16" in p.name.lower() else ("INT8" if "int8" in p.name.lower() else "")
+                tes.append({"filename": p.name, "path": str(p), "size_gb": round(p.stat().st_size / 1024**3, 1),
+                            "label": f"Qwen3-VL 8B {kind}".strip()})
         has_vae = has_vae or bool(_ideo_files(root, "vae", lambda p: "flux2" in p.name.lower()))
+    # tela's own default order: INT8-ConvRot first, BF16 after
+    tes.sort(key=lambda t: (0 if "int8" in t["filename"].lower() else 1, t["filename"]))
+    has_te = bool(tes)
     missing = [n for n, ok in (("qwen3vl_8b_int8_convrot.safetensors (text_encoders)", has_te), ("flux2-vae.safetensors (vae)", has_vae)) if not ok]
-    return {"dits": dits, "loras": loras, "has_text_encoder": has_te, "has_vae": has_vae, "missing": missing}
+    return {"dits": dits, "loras": loras, "text_encoders": tes, "has_text_encoder": has_te, "has_vae": has_vae,
+            "missing": missing}
+
+
+def ideogram_text_encoder(scan: dict[str, Any], want: str) -> dict[str, Any] | None:
+    """The 8B encoder an Ideogram run uses: the one picked if it is an 8B file, else the first (INT8 before BF16).
+    An H3 32B pick (left over from the H3 list) is never used: Ideogram cannot read it."""
+    tes = scan.get("text_encoders") or []
+    name = Path(str(want or "")).name
+    return next((t for t in tes if t["filename"] == name), None) or (tes[0] if tes else None)
 
 
 def _ideo_size(size: str) -> str:
@@ -337,6 +355,7 @@ def ideogram_plan(req: Any, cfg: dict[str, Any], doc: dict[str, Any], ctx: Any, 
     ckpt_cli = hit["path"] if hit else ckpt
     for m in scan["missing"]:
         warn("ideogram_missing_file", f"Ideogram 缺少 {m}，tela 会找不到它")
+    te = ideogram_text_encoder(scan, getattr(req, "text_encoder", "") or "")
     if (req.image_submode or "standard").strip().lower() == "inpaint" or (req.canvas_path or "").strip():
         warn("ideogram_no_inpaint", "Ideogram 没有局部重绘（--canvas），这次按参考图改图跑；底图请放进参考图")
     out_size = _ideo_size(size)
@@ -345,6 +364,8 @@ def ideogram_plan(req: Any, cfg: dict[str, Any], doc: dict[str, Any], ctx: Any, 
     tela_exe = app_attr("TELA_EXE", TELA_EXE)
     cmd = [str(tela_exe), "render", *app_attr("_device_cli_flags", _device_cli_flags)(doc, cfg), *ctx.models_args,
            "--checkpoint", ckpt_cli, "--steps", str(steps), "--seed", str(req.seed)]
+    if te:  # say which encoder, so the one shown in Studio is the one used
+        cmd += ["--text-encoder", te["path"]]
     # Edits keep ref[0]'s exact size (tela sizes from it when --size is left out), which pixel-exact
     # snapback needs; only free restyles / multi-ref fusions (snapback off) use the chosen size.
     if not refs or snap == "off":
@@ -378,6 +399,7 @@ def ideogram_plan(req: Any, cfg: dict[str, Any], doc: dict[str, Any], ctx: Any, 
             "metadata_mode": "", "refmods": [], "size": out_size, "frames": 1, "cfg": 1.0, "use_window": False,
             "vram_budget": budget, "gpu_limit": 0, "gpu_device": int(doc.get("gpu_device") or 0),
             "gpu_count": int(doc.get("gpu_count") or 1), "engine": "ideogram4.6", "snapback": snap,
+            "text_encoder": te["filename"] if te else "",
         },
         vram_plan=vplan,
         conflicts=conflicts,

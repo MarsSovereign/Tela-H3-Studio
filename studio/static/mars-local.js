@@ -458,6 +458,45 @@ function marsIdeogramUi() {
   _ideoWasOn = on;
   document.getElementById('piSnapbackWrap')?.classList.toggle('hidden', !on);
   document.getElementById('piImgVae')?.closest('div')?.classList.toggle('hidden', on);
+  marsIdeogramTextEnc(on);
+}
+
+// Ideogram reads Qwen3-VL-8B, not the H3 32B encoders: while an Ideogram model is picked, the image text-encoder
+// list shows the 8B files instead (the H3 list and its pick come back when an H3 model is picked again).
+let _h3TeHtml = null, _h3TeVal = '', _ideoTeVal = '';
+function marsIdeogramTextEnc(on) {
+  const el = document.getElementById('piTextEnc');
+  if (!el) return;
+  const swapped = el.dataset.ideo === '1';
+  if (!el._ideoHooked) {  // remember the 8B pick while it shows
+    el._ideoHooked = true;
+    el.addEventListener('change', () => { if (el.dataset.ideo === '1') _ideoTeVal = el.value; });
+  }
+  if (on) {
+    if (!swapped) { _h3TeHtml = el.innerHTML; _h3TeVal = el.value; }
+    else _ideoTeVal = el.value;
+    const tes = IDEOGRAM_SCAN.text_encoders || [];
+    el.innerHTML = tes.length
+      ? tes.map(t => `<option value="${esc(t.filename)}" data-i18n-skip>${esc(t.label)} (${t.size_gb}G)</option>`).join('')
+      : `<option value="">${esc(I18n.text('缺 Qwen3-VL 8B 编码器（Ideogram 要用）'))}</option>`;
+    el.dataset.ideo = '1';
+    if (_ideoTeVal && tes.some(t => t.filename === _ideoTeVal)) el.value = _ideoTeVal;
+  } else if (swapped) {
+    _ideoTeVal = el.value;
+    if (_h3TeHtml != null) el.innerHTML = _h3TeHtml;
+    if ([...el.options].some(o => o.value === _h3TeVal)) el.value = _h3TeVal;
+    delete el.dataset.ideo;
+  }
+}
+// shared-panels refills every text-encoder list with the H3 files: put the Ideogram list back if it was showing
+function marsAfterFillTextEnc() {
+  const el = document.getElementById('piTextEnc');
+  if (!el) return;
+  if (el.dataset.ideo === '1') {  // the refill replaced our 8B list: keep the H3 pick for when H3 comes back
+    delete el.dataset.ideo; _h3TeHtml = null;
+    if ([...el.options].some(o => o.value === _h3TeVal)) el.value = _h3TeVal;
+  }
+  marsIdeogramTextEnc(isIdeogramCkpt(document.getElementById('piCkpt')?.value));
 }
 
 function marsIdeogramBadge(ckpt) {
@@ -520,6 +559,9 @@ function restoreIdeogramCkpt() {
     try { el.dispatchEvent(new Event('change', { bubbles: true })); } finally { _ideoQuiet = false; }
     const mp = snap?.allFields?.pImgMp;
     if (mp && mp !== state.image.mp) syncImgField('mp', mp);
+    const te = snap?.allFields?.piTextEnc;  // the saved 8B pick only exists once the 8B list is showing
+    const teEl = document.getElementById('piTextEnc');
+    if (te && teEl && [...teEl.options].some(o => o.value === te)) { teEl.value = te; _ideoTeVal = te; }
   }
 }
 

@@ -146,3 +146,6 @@ body.vid-seq #p-video button[onclick^="aiVideoPrompt"] { display: none !importan
 .sq-asset.sq-dragable { cursor: grab; }
 .sq-asset.dragging { opacity: 0.45; }
 .sq-asset.drag-over { outline: 2px dashed var(--blue); outline-offset: 1px; }
+.sq-seam .sq-ins { margin-left: auto; opacity: .75; }
+.sq-seam .sq-ins:hover { opacity: 1; color: var(--blue); border-color: var(--blue-l); }
+.sq-badge { font-size: 11px; padding: 0 7px; border-radius: 99px; background: var(--blue-s); color: var(--blue); border: 1px solid var(--blue-l); }

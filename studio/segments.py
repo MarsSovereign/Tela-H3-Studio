@@ -120,93 +120,129 @@ def trim_media(ffmpeg: str, src: str, start: float | None, end: float | None, ki
     return str(out)
 
 
+def build_canvas_span(
+    ffmpeg: str, ffprobe: str, head: tuple[Path, int] | None, tail: tuple[Path, int] | None, total: int, out: Path,
+    *, redraw_head: float = 0.0, redraw_tail: float = 0.0, audio: str = "generate", drive: str = "",
+    drive_start: float = 0.0,
+) -> tuple[Path, Path]:
+    """Canvas for a segment locked at one or both ends.
+
+    ``head`` = (previous segment, ctx): its last ``ctx`` frames open the canvas (forward continuation).
+    ``tail`` = (next segment, ctx): its first ``ctx`` frames close the canvas (+Before). Both = a Bridge.
+    The new part in between is a clone of the nearest locked frame (it is fully regenerated). Mask: black (keep)
+    over the locked parts (gray with ``redraw_*`` > 0 = partial re-denoise), white over the new part. Canvas audio:
+    the locked parts' own sound, with the drive audio (``audio == 'lock'``) or silence in between.
+    """
+    if not head and not tail:
+        raise ValueError("canvas needs a head or a tail")
+    ch = int(head[1]) if head else 0
+    ct = int(tail[1]) if tail else 0
+    new = total - ch - ct
+    if new < 1:
+        raise RuntimeError(f"这一段太短：总共 {total} 帧，两头锁住 {ch + ct} 帧，没有新内容了")
+    hi = probe(ffprobe, head[0]) if head else None
+    ti = probe(ffprobe, tail[0]) if tail else None
+    if hi and int(hi["frames"]) < ch:
+        raise RuntimeError(f"上一段只有 {hi['frames']} 帧，不够承接 {ch} 帧")
+    if ti and int(ti["frames"]) < ct:
+        raise RuntimeError(f"下一段只有 {ti['frames']} 帧，不够倒接 {ct} 帧")
+    ref = hi or ti
+    w, h = int(ref["width"]), int(ref["height"])
+    dur = total / FPS
+    inputs: list[str] = []
+
+    def inp(path: Any, *pre: str) -> int:
+        inputs.extend([*pre, "-i", str(path)])
+        return sum(1 for x in inputs if x == "-i") - 1
+
+    vparts, aparts, filt = [], [], []
+    want_audio = audio != "mute" and bool((hi and hi["has_audio"]) or (ti and ti["has_audio"]) or (audio == "lock" and drive))
+
+    def silence(label: str, secs: float) -> None:
+        filt.append(f"anullsrc=r=32000:cl=stereo,atrim=end={secs:.6f}[{label}]")
+
+    if head:
+        pf = int(hi["frames"])
+        k = inp(head[0])
+        filt.append(f"[{k}:v]trim=start_frame={pf - ch},setpts=PTS-STARTPTS[vh]")
+        vparts.append("[vh]")
+        if want_audio:
+            if hi["has_audio"]:
+                filt.append(f"[{k}:a]atrim=start={(pf - ch) / FPS:.6f},asetpts=PTS-STARTPTS,aresample=32000,"
+                            f"aformat=channel_layouts=stereo,apad=whole_dur={ch / FPS:.6f},atrim=end={ch / FPS:.6f}[ah]")
+            else:
+                silence("ah", ch / FPS)
+            aparts.append("[ah]")
+    # the new part: clone of the last head frame (or the first tail frame)
+    if head:
+        k = inp(head[0])
+        filt.append(f"[{k}:v]trim=start_frame={int(hi['frames']) - 1},setpts=PTS-STARTPTS,"
+                    f"loop=loop={new - 1}:size=1:start=0,setpts=N/{FPS}/TB[vm]")
+    else:
+        k = inp(tail[0])
+        filt.append(f"[{k}:v]trim=end_frame=1,setpts=PTS-STARTPTS,loop=loop={new - 1}:size=1:start=0,setpts=N/{FPS}/TB[vm]")
+    vparts.append("[vm]")
+    if want_audio:
+        if audio == "lock" and drive:
+            k = inp(drive, "-ss", f"{max(0.0, float(drive_start)):.3f}")
+            filt.append(f"[{k}:a]aresample=32000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,"
+                        f"apad=whole_dur={new / FPS:.6f},atrim=end={new / FPS:.6f}[am]")
+        else:
+            silence("am", new / FPS)
+        aparts.append("[am]")
+    if tail:
+        k = inp(tail[0])
+        filt.append(f"[{k}:v]trim=end_frame={ct},setpts=PTS-STARTPTS[vt]")
+        vparts.append("[vt]")
+        if want_audio:
+            if ti["has_audio"]:
+                filt.append(f"[{k}:a]atrim=end={ct / FPS:.6f},asetpts=PTS-STARTPTS,aresample=32000,"
+                            f"aformat=channel_layouts=stereo,apad=whole_dur={ct / FPS:.6f},atrim=end={ct / FPS:.6f}[at]")
+            else:
+                silence("at", ct / FPS)
+            aparts.append("[at]")
+    filt.append(f"{''.join(vparts)}concat=n={len(vparts)}:v=1,setpts=N/{FPS}/TB[v]")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [ffmpeg, "-v", "error", "-y", *inputs]
+    if want_audio:
+        filt.append(f"{''.join(aparts)}concat=n={len(aparts)}:v=0:a=1,apad=whole_dur={dur:.6f},atrim=end={dur:.6f}[a]")
+        cmd += ["-filter_complex", ";".join(filt), "-map", "[v]", "-map", "[a]", "-c:a", "aac", "-b:a", "320k"]
+    else:
+        cmd += ["-filter_complex", ";".join(filt), "-map", "[v]"]
+    cmd += ["-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", "-frames:v", str(total), str(out)]
+    _run(cmd)
+
+    def gray(r: float) -> str:
+        g = max(0, min(242, int(round(float(r or 0.0) * 255))))
+        return f"0x{g:02x}{g:02x}{g:02x}"
+    spans = [(gray(redraw_head), ch), ("white", new), (gray(redraw_tail), ct)]
+    spans = [x for x in spans if x[1] > 0]
+    mask = out.with_name(out.stem + "_mask.mp4")
+    mcmd = [ffmpeg, "-v", "error", "-y"]
+    for color, n in spans:
+        mcmd += ["-f", "lavfi", "-i", f"color={color}:s={w}x{h}:r={FPS}:d={n / FPS + 1:.3f}"]
+    mf = ";".join(f"[{i}]trim=end_frame={n}[m{i}]" for i, (_c, n) in enumerate(spans))
+    mf += ";" + "".join(f"[m{i}]" for i in range(len(spans))) + f"concat=n={len(spans)}:v=1,setpts=N/{FPS}/TB"
+    _run(mcmd + ["-filter_complex", mf, "-frames:v", str(total), "-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p", str(mask)])
+    return out, mask
+
+
 def build_canvas(
     ffmpeg: str, ffprobe: str, prev: Path, ctx: int, total: int, out: Path,
     *, redraw: float = 0.0, audio: str = "generate", drive: str = "", drive_start: float = 0.0,
 ) -> tuple[Path, Path]:
-    """Canvas = last ``ctx`` frames of ``prev`` + clone of its last frame up to ``total``.
-
-    Mask: black (keep) for ``ctx`` frames, white after; ``redraw`` > 0 makes the kept part gray
-    (partial re-denoise). Canvas audio: prev tail (ctx/24 s), then the drive audio when
-    ``audio == 'lock'``, padded with silence to ``total`` frames.
-    """
-    info = probe(ffprobe, prev)
-    pf = int(info["frames"])
-    if pf < ctx:
-        raise RuntimeError(f"上一段只有 {pf} 帧，不够承接 {ctx} 帧")
-    w, h = int(info["width"]), int(info["height"])
-    dur = total / FPS
-    vf = (f"[0:v]trim=start_frame={pf - ctx},setpts=PTS-STARTPTS,"
-          f"tpad=stop_mode=clone:stop={total - ctx},setpts=N/{FPS}/TB[v]")
-    t0 = (pf - ctx) / FPS
-    out.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [ffmpeg, "-v", "error", "-y", "-i", str(prev)]
-    if audio != "mute" and info["has_audio"]:
-        if audio == "lock" and drive:
-            cmd += ["-ss", f"{max(0.0, float(drive_start)):.3f}", "-i", drive]
-            fc = (vf + f";[0:a]atrim=start={t0:.6f},asetpts=PTS-STARTPTS,aresample=32000,aformat=channel_layouts=stereo[t];"
-                  f"[1:a]aresample=32000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS[d];"
-                  f"[t][d]concat=n=2:v=0:a=1,apad=whole_dur={dur:.6f},atrim=end={dur:.6f}[a]")
-        else:
-            fc = vf + f";[0:a]atrim=start={t0:.6f},asetpts=PTS-STARTPTS,aresample=32000,apad=whole_dur={dur:.6f},atrim=end={dur:.6f}[a]"
-        cmd += ["-filter_complex", fc, "-map", "[v]", "-map", "[a]", "-c:a", "aac", "-b:a", "320k"]
-    else:
-        cmd += ["-filter_complex", vf, "-map", "[v]"]
-    cmd += ["-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", "-frames:v", str(total), str(out)]
-    _run(cmd)
-    g = max(0, min(242, int(round(float(redraw or 0.0) * 255))))
-    keep = f"0x{g:02x}{g:02x}{g:02x}"
-    mask = out.with_name(out.stem + "_mask.mp4")
-    _run([ffmpeg, "-v", "error", "-y",
-          "-f", "lavfi", "-i", f"color={keep}:s={w}x{h}:r={FPS}:d={ctx / FPS + 1:.3f}",
-          "-f", "lavfi", "-i", f"color=white:s={w}x{h}:r={FPS}:d={dur + 1:.3f}",
-          "-filter_complex", f"[0]trim=end_frame={ctx}[a];[1]trim=end_frame={total - ctx}[b];[a][b]concat=n=2:v=1,setpts=N/{FPS}/TB",
-          "-frames:v", str(total), "-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p", str(mask)])
-    return out, mask
+    """Forward continuation: ``prev``'s last ``ctx`` frames open the canvas."""
+    return build_canvas_span(ffmpeg, ffprobe, (prev, ctx), None, total, out, redraw_head=redraw,
+                             audio=audio, drive=drive, drive_start=drive_start)
 
 
 def build_canvas_before(
     ffmpeg: str, ffprobe: str, nxt: Path, ctx: int, total: int, out: Path,
     *, redraw: float = 0.0, audio: str = "generate", drive: str = "", drive_start: float = 0.0,
 ) -> tuple[Path, Path]:
-    """+Before: the mirror of build_canvas. Canvas = clone of ``nxt``'s first frame, then its first ``ctx`` frames
-    at the END; mask white (generate) first, black (keep) for the last ``ctx`` frames. Canvas audio: silence (or
-    the drive audio when ``audio == 'lock'``) for the new part, then ``nxt``'s opening sound.
-    """
-    info = probe(ffprobe, nxt)
-    nf = int(info["frames"])
-    if nf < ctx:
-        raise RuntimeError(f"下一段只有 {nf} 帧，不够倒接 {ctx} 帧")
-    w, h = int(info["width"]), int(info["height"])
-    new = total - ctx
-    dur, new_s = total / FPS, new / FPS
-    vf = (f"[0:v]trim=end_frame=1,setpts=PTS-STARTPTS,loop=loop={new - 1}:size=1:start=0,setpts=N/{FPS}/TB[h];"
-          f"[0:v]trim=end_frame={ctx},setpts=PTS-STARTPTS[t];[h][t]concat=n=2:v=1,setpts=N/{FPS}/TB[v]")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [ffmpeg, "-v", "error", "-y", "-i", str(nxt)]
-    if audio != "mute" and info["has_audio"]:
-        head = f"[0:a]atrim=end={ctx / FPS:.6f},asetpts=PTS-STARTPTS,aresample=32000,aformat=channel_layouts=stereo[t]"
-        if audio == "lock" and drive:
-            cmd += ["-ss", f"{max(0.0, float(drive_start)):.3f}", "-i", drive]
-            lead = (f"[1:a]aresample=32000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,"
-                    f"apad=whole_dur={new_s:.6f},atrim=end={new_s:.6f}[d]")
-        else:
-            lead = f"anullsrc=r=32000:cl=stereo,atrim=end={new_s:.6f}[d]"
-        fc = f"{vf};{head};{lead};[d][t]concat=n=2:v=0:a=1,apad=whole_dur={dur:.6f},atrim=end={dur:.6f}[a]"
-        cmd += ["-filter_complex", fc, "-map", "[v]", "-map", "[a]", "-c:a", "aac", "-b:a", "320k"]
-    else:
-        cmd += ["-filter_complex", vf, "-map", "[v]"]
-    cmd += ["-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", "-frames:v", str(total), str(out)]
-    _run(cmd)
-    g = max(0, min(242, int(round(float(redraw or 0.0) * 255))))
-    keep = f"0x{g:02x}{g:02x}{g:02x}"
-    mask = out.with_name(out.stem + "_mask.mp4")
-    _run([ffmpeg, "-v", "error", "-y",
-          "-f", "lavfi", "-i", f"color=white:s={w}x{h}:r={FPS}:d={dur + 1:.3f}",
-          "-f", "lavfi", "-i", f"color={keep}:s={w}x{h}:r={FPS}:d={ctx / FPS + 1:.3f}",
-          "-filter_complex", f"[0]trim=end_frame={new}[a];[1]trim=end_frame={ctx}[b];[a][b]concat=n=2:v=1,setpts=N/{FPS}/TB",
-          "-frames:v", str(total), "-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p", str(mask)])
-    return out, mask
+    """+Before: ``nxt``'s first ``ctx`` frames close the canvas."""
+    return build_canvas_span(ffmpeg, ffprobe, None, (nxt, ctx), total, out, redraw_tail=redraw,
+                             audio=audio, drive=drive, drive_start=drive_start)
 
 
 def trim_clip(ffmpeg: str, src: Path, out: Path, skip_frames: int, keep_seconds: float | None,
@@ -620,7 +656,7 @@ def take_children(manifest: dict[str, Any], keys: set[str]) -> list[tuple[str, d
             if not isinstance(e, dict):
                 continue
             for t in seg_takes(e)[0]:
-                if t["key"] not in seen and t.get("prev_key") in frontier:
+                if t["key"] not in seen and any(s["key"] in frontier for s in take_srcs(t)):
                     seen.add(t["key"])
                     nxt.add(t["key"])
                     out.append((sid, t))
@@ -681,11 +717,14 @@ def delete_take(proj_dir: Path, videos_dir: Path, sid: str, key: str, cascade: b
     if not cascade:
         # the kept children remember which version they came from (its key is gone from every segment now)
         for csid, t in children:
-            if t.get("prev_key") != key:
-                continue
             for kt in seg_takes(manifest.get(csid) or {})[0]:
-                if kt["key"] == t["key"]:
+                if kt["key"] != t["key"]:
+                    continue
+                if kt.get("prev_key") == key:
                     kt["prev_sid"], kt["prev_no"] = sid, target.get("no")
+                for s in kt.get("srcs") or []:
+                    if isinstance(s, dict) and s.get("key") == key:
+                        s["sid"], s["no"] = sid, target.get("no")
     outs = []
     for clip in _take_outputs(videos_dir, raws - {""}):
         for f in (clip, clip.with_suffix(".meta.json")):
@@ -696,6 +735,52 @@ def delete_take(proj_dir: Path, videos_dir: Path, sid: str, key: str, cascade: b
         outs.append(clip.name)
     man_p.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"deleted": deleted, "outputs": outs, "main_changed": main_changed}
+
+
+def seq_order(segs: list[dict[str, Any]]) -> list[int]:
+    """Render order: a segment comes after every neighbour it continues from (↓ head and/or ↑ tail), else in film
+    order. Raises on a seam set both ways (the two segments would wait for each other)."""
+    n = len(segs)
+    heads = [bool(s.get("continue_prev")) and i > 0 for i, s in enumerate(segs)]
+    tails = [bool(s.get("continue_next")) and i + 1 < n for i, s in enumerate(segs)]
+    for i in range(n - 1):
+        if tails[i] and heads[i + 1]:
+            raise RuntimeError(f"第 {i + 1} 段设了倒接第 {i + 2} 段，第 {i + 2} 段又承接第 {i + 1} 段，互相等对方，没法出片")
+    order: list[int] = []
+    left = list(range(n))
+    while left:
+        placed = set(order)
+        ready = [i for i in left if (not heads[i] or i - 1 in placed) and (not tails[i] or i + 1 in placed)]
+        order += ready
+        left = [i for i in left if i not in ready]
+    return order
+
+
+def body_span(frames: int, ch: int, ct: int, want: int, keep_tail: bool, *, need_start: bool, need_end: bool) -> tuple[int, int]:
+    """Frames [start, end) of a segment that go into the film.
+
+    The locked head (``ch``) and tail (``ct``) belong to the neighbours, so they are always dropped. The rest is cut
+    to ``want`` frames unless ``keep_tail``, but an end that joins a neighbour seamlessly is never cut: the start
+    after a locked head / when the previous segment is our Before (``need_start``), the end before a locked tail /
+    when the next segment continues from our last frames (``need_end``). Both ends fixed (a Bridge) = no cut.
+    """
+    start, end = ch, frames - ct
+    fixed_start = need_start or ch > 0
+    fixed_end = need_end or ct > 0
+    if keep_tail or (fixed_start and fixed_end) or end - start <= want:
+        return start, end
+    if fixed_end:
+        return end - want, end
+    return start, start + want
+
+
+def take_srcs(t: dict[str, Any]) -> list[dict[str, Any]]:
+    """The versions one version was made from: [{key, sid, no, dir}] (older versions recorded only one, as prev_*)."""
+    if isinstance(t.get("srcs"), list):
+        return [s for s in t["srcs"] if isinstance(s, dict) and s.get("key")]
+    if t.get("prev_key"):
+        return [{"key": t["prev_key"], "sid": t.get("prev_sid", ""), "no": t.get("prev_no", 0), "dir": ""}]
+    return []
 
 
 def run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict[str, Any]) -> dict[str, Any]:
@@ -751,33 +836,36 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
 
     results: list[dict[str, Any]] = []
     total_n = len(segs)
-    # +Before: a segment with continue_next ends on the opening of the segment after it, so it is made after that
-    # one. Forward segments go first (in order), then the Before ones from the back (a Before of a Before works).
-    back = [bool(s.get("continue_next")) and i + 1 < total_n for i, s in enumerate(segs)]
-    for i in range(total_n - 1):
-        if back[i] and segs[i + 1].get("continue_prev"):
-            raise RuntimeError(f"第 {i + 1} 段设了倒接第 {i + 2} 段，第 {i + 2} 段又承接第 {i + 1} 段，互相等对方，没法出片")
-    order = [i for i in range(total_n) if not back[i]] + [i for i in reversed(range(total_n)) if back[i]]
+    # Every seam has one direction. The seam between i and i+1 is ↓ (i+1 continues i: segs[i+1].continue_prev) or
+    # ↑ (i is a Before of i+1: segs[i].continue_next) or a hard cut. A segment with both seams pointing at it is a
+    # Bridge (opens on i-1's ending, ends on i+1's opening). A segment is made once every segment it hangs on is.
+    heads = [bool(s.get("continue_prev")) and i > 0 for i, s in enumerate(segs)]
+    tails = [bool(s.get("continue_next")) and i + 1 < total_n for i, s in enumerate(segs)]
+    order = seq_order(segs)
     done: dict[int, tuple[Path, str, str, int]] = {}  # index -> (raw, version key, segment id, version number)
     body_of: dict[int, Path] = {}
-    fwd_cont: dict[int, bool] = {}
     for idx in order:
         seg = segs[idx]
         no = idx + 1
         sid = safe_id(seg.get("id") or f"s{no}")
         stype = str(seg.get("type") or "t2v").lower()
         seconds = max(0.5, float(seg.get("seconds") or 5.0))
-        bwd = back[idx]
-        want_cont = (bool(seg.get("continue_prev")) and idx > 0) or bwd
-        ctx = snap_ctx((seg.get("ctx_next") if bwd else seg.get("ctx")) or 22) if want_cont else 0
-        src = done.get(idx + 1 if bwd else idx - 1) if want_cont else None
-        if want_cont and src is None:
-            if bwd:
-                raise RuntimeError(f"第 {no} 段要倒接第 {no + 1} 段，但第 {no + 1} 段没有成片。请先跑第 {no + 1} 段，或关掉倒接。")
+        hsrc = done.get(idx - 1) if heads[idx] else None
+        tsrc = done.get(idx + 1) if tails[idx] else None
+        if heads[idx] and hsrc is None:
             raise RuntimeError(f"第 {no} 段要承接上一段，但上一段没有成片（没跑也没有缓存）。请先跑上一段，或关掉本段的「承接上段」。")
-        cont = want_cont and src is not None
-        # the version this one continues from (the previous segment's, or the next one's for a Before)
-        prev_raw, prev_fp, prev_take = (src[0], src[1], (src[2], src[3])) if src else (None, "", ("", 0))
+        if tails[idx] and tsrc is None:
+            raise RuntimeError(f"第 {no} 段要倒接第 {no + 1} 段，但第 {no + 1} 段没有成片。请先跑第 {no + 1} 段，或关掉倒接。")
+        ch = snap_ctx(seg.get("ctx") or 22) if hsrc else 0
+        ct = snap_ctx(seg.get("ctx_next") or 22) if tsrc else 0
+        cont = bool(hsrc or tsrc)
+        bwd = bool(tsrc) and not hsrc  # a plain Before (no head)
+        bridge = bool(hsrc and tsrc)
+        ctx = ch or ct  # the single locked span of a one-sided continuation (kept for old fingerprints)
+        # the versions this one continues from: the previous segment's (head) and/or the next one's (tail)
+        srcs = ([{"key": hsrc[1], "sid": hsrc[2], "no": hsrc[3], "dir": "prev"}] if hsrc else []) + \
+               ([{"key": tsrc[1], "sid": tsrc[2], "no": tsrc[3], "dir": "next"}] if tsrc else [])
+        prev_fp = srcs[0]["key"] if len(srcs) == 1 else [x["key"] for x in srcs]
         audio = dict(seg.get("audio") or {})
         amode = str(audio.get("mode") or "generate").lower()
         apath = str(audio.get("path") or "").strip()
@@ -803,13 +891,13 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
             ref_fp.append([kind, path, _file_stamp(path), r.get("start"), r.get("end"), r.get("size")])
 
         new_frames = to_frames(seconds)
-        # continued: smallest 17k+5 grid size that holds ctx locked + all requested new frames
-        total = 17 * -(-(ctx + new_frames - 5) // 17) + 5 if cont else new_frames
+        # continued: smallest 17k+5 grid size that holds the locked frames + all requested new frames
+        total = 17 * -(-(ch + ct + new_frames - 5) // 17) + 5 if cont else new_frames
         ov = dict(seg.get("overrides") or {})
         fp = fingerprint({
             "base": base_fp, "seg": {k: v for k, v in seg.items() if k not in ("run", "force", "reroll", "ui_snap", "name", "refs")},
             "refs": ref_fp, "audio_file": _file_stamp(apath) if apath else "", "prev": prev_fp if cont else "",
-            "frames": [ctx, total], "ff": [_file_stamp(str(seg.get("first_frame") or "")), _file_stamp(str(seg.get("last_frame") or ""))],
+            "frames": [ch, ct, total] if bridge else [ctx, total], "ff": [_file_stamp(str(seg.get("first_frame") or "")), _file_stamp(str(seg.get("last_frame") or ""))],
         })
         takes, active_key = seg_takes(manifest.get(sid) or {})
         takes = [t for t in takes if Path(str(t.get("raw") or "")).is_file()]
@@ -868,10 +956,10 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
                 upd["video_submode"] = "multiref"
                 upd["ref_items"] = ref_items
             else:
-                if stype in ("i2v", "fl2v") and not cont and first:
+                if stype in ("i2v", "fl2v") and not hsrc and not tsrc and first:
                     upd["video_submode"] = "fl2va"
                     upd["first_frame"] = first
-                if stype == "fl2v" and last and not bwd:  # a Before ends on the next segment, not on a picture
+                if stype == "fl2v" and last and not tsrc:  # a Before / Bridge ends on the next segment, not a picture
                     upd["video_submode"] = "fl2va"
                     upd["last_frame"] = last
                 if "video_submode" not in upd:
@@ -886,11 +974,11 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
                     upd["latent_upscaler"] = "off"
                     upd["aspect"] = "custom"
                     upd["size"] = _final_size(base, deps["resolve_video_size"])
-                    log(f"[多段] 第 {no} 段承接上段：tela 的潜空间二采暂不保留承接遮罩（tela#349），本段直接用 {upd['size']} 出片")
+                    log(f"[多段] 第 {no} 段承接：tela 的潜空间二采暂不保留承接遮罩（tela#349），本段直接用 {upd['size']} 出片")
                 canvas = proj_dir / "work" / f"canvas_{no:02d}_{fp[:8]}.mp4"
-                (build_canvas_before if bwd else build_canvas)(
-                    ffmpeg, ffprobe, prev_raw, ctx, total, canvas,
-                    redraw=float((seg.get("redraw_next") if bwd else seg.get("redraw")) or 0.0),
+                build_canvas_span(
+                    ffmpeg, ffprobe, (hsrc[0], ch) if hsrc else None, (tsrc[0], ct) if tsrc else None, total, canvas,
+                    redraw_head=float(seg.get("redraw") or 0.0), redraw_tail=float(seg.get("redraw_next") or 0.0),
                     audio="lock" if amode == "lock" else ("mute" if amode == "mute" else "generate"),
                     drive=apath, drive_start=a_start)
                 inj["canvas"] = str(canvas)
@@ -903,9 +991,9 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
                 elif amode == "lock":
                     inj["audio"] = f"{csrc}:0s-{int(round(total / FPS * 1000))}ms"
                 elif bwd:  # lock the next segment's opening sound at the end
-                    inj["audio"] = f"{csrc}:{int(round((total - ctx) / FPS * 1000))}ms-{int(round(total / FPS * 1000))}ms"
-                else:
-                    inj["audio"] = f"{csrc}:0s-{int(round(ctx / FPS * 1000))}ms"
+                    inj["audio"] = f"{csrc}:{int(round((total - ct) / FPS * 1000))}ms-{int(round(total / FPS * 1000))}ms"
+                else:  # tela locks one span: the opening (a Bridge's ending is cut off in the film anyway)
+                    inj["audio"] = f"{csrc}:0s-{int(round(ch / FPS * 1000))}ms"
                 upd["audio_mode"] = "generate"
             else:
                 if amode == "mute":
@@ -919,7 +1007,11 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
                     upd["audio_mode"] = "generate"
             fields = type(base).model_fields
             seg_req = base.model_copy(update={k: v for k, v in {**upd, "seg_inject": inj}.items() if k in fields})
-            tag = (f"倒接第 {no + 1} 段开头 {ctx} 帧" if bwd else f"承接上段 {ctx} 帧") if cont else "不承接"
+            tag = "不承接"
+            if bridge:
+                tag = f"过渡段：开头接第 {no - 1} 段 {ch} 帧，结尾接第 {no + 1} 段 {ct} 帧"
+            elif cont:
+                tag = f"倒接第 {no + 1} 段开头 {ct} 帧" if bwd else f"承接上段 {ch} 帧"
             log(f"[多段] ▶ 第 {no}/{total_n} 段 · {stype} · {seconds:g} 秒 → {total} 帧 · {tag} · 声音={amode}")
             res = worker(seg_req, cfg, doc)
             tmp_raw = Path(res["path"])
@@ -942,31 +1034,21 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
                 new_key += "+"
             cached = {"key": new_key, "fp": fp, "raw": str(out_raw), "at": int(time.time()),
                       "no": max((int(t.get("no") or 0) for t in takes), default=0) + 1,
-                      "prev_sid": prev_take[0] if cont else "", "prev_no": prev_take[1] if cont else 0,
-                      "seed": upd.get("seed", getattr(base, "seed", None)), "reroll": reroll, "prev_key": prev_fp if cont else "",
-                      "ui_snap": seg.get("ui_snap")}
+                      "srcs": srcs, "prev_sid": srcs[0]["sid"] if srcs else "", "prev_no": srcs[0]["no"] if srcs else 0,
+                      "seed": upd.get("seed", getattr(base, "seed", None)), "reroll": reroll,
+                      "prev_key": srcs[0]["key"] if srcs else "", "ui_snap": seg.get("ui_snap")}
             takes.append(cached)
             while len(takes) > MAX_TAKES:
                 _drop_take_files(takes.pop(0))
-        # ---- body = drop the continuation prefix (+ optional exact length)
+        # ---- body = drop the locked frames at either end (+ optional exact length)
         body_p = out_raw.with_name(out_raw.stem + "_body.mp4")
-        # a segment the next one continues from must keep its whole tail (the next one starts from it)
-        nxt = segs[idx + 1] if idx + 1 < len(segs) else None
-        next_cont = bool(nxt and nxt.get("continue_prev"))
-        cut_to = None if (keep_tail or next_cont) else seconds
-        if bwd and cont:
-            # a Before drops the next segment's opening at its END; an exact length is cut from its start
-            end_f = int(cached.get("frames") or total) - ctx
-            start_f = 0 if keep_tail else max(0, end_f - int(round(seconds * FPS)))
-            body_key = f"b{ctx}:{start_f}:{end_f}:{prev_fp}"
-        else:
-            body_key = f"{ctx}:{cut_to}:{prev_fp if cont else ''}"
+        start_f, end_f = body_span(int(cached.get("frames") or total), ch, ct, int(round(seconds * FPS)), keep_tail,
+                                   need_start=idx > 0 and tails[idx - 1], need_end=idx + 1 < total_n and heads[idx + 1])
+        body_key = f"{start_f}:{end_f}:{json.dumps(prev_fp) if cont else ''}"
         if status != "rendered" and Path(cached.get("body") or "").is_file() and cached.get("body_key") == body_key:
             body_p = Path(cached["body"])
-        elif bwd and cont:
-            trim_clip(ffmpeg, out_raw, body_p, start_f, None, end_frame=end_f)
         else:
-            trim_clip(ffmpeg, out_raw, body_p, ctx if cont else 0, cut_to)
+            trim_clip(ffmpeg, out_raw, body_p, start_f, None, end_frame=end_f)
         cached.update(body=str(body_p), body_key=body_key, ctx=ctx, frames=cached.get("frames") or total)
         if status == "rendered":
             cached["frames"] = total
@@ -974,7 +1056,6 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
                          "frames": cached["frames"], "body_key": body_key, "takes": takes, "active": cached["key"]}
         man_p.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
         body_of[idx] = body_p
-        fwd_cont[idx] = bool(cont and not bwd)
         # the segments continuing from this one name this exact version in their fingerprint, so switching versions
         # re-renders what continues from it
         done[idx] = (out_raw, cached["key"], sid, int(cached.get("no") or 0))
@@ -984,8 +1065,8 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
     results.sort(key=lambda r: r["index"])
     film = sorted(body_of)
     bodies = [body_of[i] for i in film]
-    # a seam is continuous when the later segment continued the earlier one, or the earlier one is its Before
-    body_conts = [k > 0 and (fwd_cont.get(i, False) or (back[i - 1] and (i - 1) in done)) for k, i in enumerate(film)]
+    # a seam is continuous when the two neighbours are joined either way (↓ or ↑)
+    body_conts = [k > 0 and film[k - 1] == i - 1 and (heads[i] or tails[i - 1]) for k, i in enumerate(film)]
     if not bodies:
         raise RuntimeError("多段：没有任何一段有成片")
     name = safe_id(seq.get("project_name") or pid)

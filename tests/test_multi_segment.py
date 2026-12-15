@@ -179,6 +179,55 @@ class VersionTests(unittest.TestCase):
             self.assertEqual(len(man["takes"]), 2)  # nothing is deleted by switching
 
 
+class SeamDirectionTests(unittest.TestCase):
+    def test_order_puts_each_segment_after_what_it_hangs_on(self) -> None:
+        S = lambda **k: k  # noqa: E731
+        # 0 ↓ 1, 2 is a Bridge (↓ from 1, ↑ to 3), 4 is a Before of 5 (↑), 5 hard cut from 3
+        segs = [S(), S(continue_prev=True), S(continue_prev=True, continue_next=True), S(), S(continue_next=True), S()]
+        order = segments.seq_order(segs)
+        self.assertEqual(sorted(order), list(range(6)))
+        pos = {i: k for k, i in enumerate(order)}
+        self.assertLess(pos[0], pos[1])
+        self.assertLess(pos[1], pos[2])
+        self.assertLess(pos[3], pos[2])
+        self.assertLess(pos[5], pos[4])
+        # Before of a Before: 0 ↑ 1 ↑ 2
+        self.assertEqual(segments.seq_order([S(continue_next=True), S(continue_next=True), S()]), [2, 1, 0])
+
+    def test_a_seam_set_both_ways_is_refused(self) -> None:
+        with self.assertRaises(RuntimeError):
+            segments.seq_order([{"continue_next": True}, {"continue_prev": True}])
+
+    def test_body_span_drops_locked_ends_and_never_cuts_an_end_a_neighbour_is_locked_onto(self) -> None:
+        span = segments.body_span
+        self.assertEqual(span(90, 22, 0, 48, False, need_start=False, need_end=False), (22, 70))  # forward: cut the end
+        self.assertEqual(span(90, 22, 0, 48, False, need_start=False, need_end=True), (22, 90))   # next continues us
+        self.assertEqual(span(90, 0, 22, 48, False, need_start=False, need_end=False), (20, 68))  # Before: cut the start
+        self.assertEqual(span(107, 22, 22, 48, False, need_start=False, need_end=False), (22, 85))  # Bridge: no cut
+        self.assertEqual(span(90, 0, 22, 48, False, need_start=True, need_end=False), (0, 68))    # both ends fixed
+        self.assertEqual(span(90, 22, 0, 48, True, need_start=False, need_end=False), (22, 90))   # keep tail
+
+    def test_children_and_kept_marks_follow_every_source_of_a_bridge(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "p"
+            proj.mkdir()
+            for n in ("a", "c", "b"):
+                (proj / f"{n}.mp4").write_bytes(b"x")
+            man = {"sA": {"raw": str(proj / "a.mp4"), "active": "A", "takes": [{"key": "A", "raw": str(proj / "a.mp4"), "no": 1}]},
+                   "sC": {"raw": str(proj / "c.mp4"), "active": "C", "takes": [{"key": "C", "raw": str(proj / "c.mp4"), "no": 1}]},
+                   "sB": {"raw": str(proj / "b.mp4"), "active": "B", "takes": [{"key": "B", "raw": str(proj / "b.mp4"), "no": 1,
+                          "prev_key": "A", "srcs": [{"key": "A", "sid": "sA", "no": 1, "dir": "prev"},
+                                                    {"key": "C", "sid": "sC", "no": 1, "dir": "next"}]}]}}
+            (proj / "manifest.json").write_text(json.dumps(man), encoding="utf-8")
+            self.assertEqual([t["key"] for _s, t in segments.take_children(man, {"C"})], ["B"])  # the tail source counts
+            segments.delete_take(proj, Path(tmp) / "videos", "sC", "C", cascade=False)
+            kept = json.loads((proj / "manifest.json").read_text(encoding="utf-8"))["sB"]["takes"][0]
+            self.assertEqual(kept["srcs"][1], {"key": "C", "sid": "sC", "no": 1, "dir": "next"})
+            self.assertTrue((proj / "b.mp4").is_file())
+            segments.delete_take(proj, Path(tmp) / "videos", "sA", "A", cascade=True)
+            self.assertFalse((proj / "b.mp4").is_file())
+
+
 class DeleteVersionTests(unittest.TestCase):
     """Two segments: sA has #1 and #2; sB #1 continues from sA#1, sB #2 from sA#2. A clip of sB #1 sits in videos/."""
 
@@ -263,6 +312,16 @@ class BeforeCanvasTests(unittest.TestCase):
             self.assertAlmostEqual(luma(canvas, 10), 0, delta=3)       # lead-in = clone of next frame 0
             self.assertGreater(luma(mask, 50), 240)  # generate
             self.assertLess(luma(mask, 51), 15)      # keep
+            # Bridge: prev's last 22 frames open, next's first 22 close, 30 new frames between
+            canvas, mask = segments.build_canvas_span("ffmpeg", "ffprobe", (nxt, 22), (nxt, 22), 74, tmp_p / "b.mp4")
+            self.assertEqual(segments.probe("ffprobe", canvas)["frames"], 74)
+            self.assertAlmostEqual(luma(canvas, 0), luma(nxt, 18), delta=3)   # prev frame 18 (= 40 - 22)
+            self.assertAlmostEqual(luma(canvas, 21), luma(nxt, 39), delta=3)
+            self.assertAlmostEqual(luma(canvas, 52), 0, delta=3)       # next frame 0
+            self.assertLess(luma(mask, 21), 15)
+            self.assertGreater(luma(mask, 22), 240)
+            self.assertGreater(luma(mask, 51), 240)
+            self.assertLess(luma(mask, 52), 15)
 
 
 class OutputTests(unittest.TestCase):

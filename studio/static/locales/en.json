@@ -5311,5 +5311,13 @@
   "请先跑第": "Render segment",
   "或关掉倒接": "first, or turn off the lead-in",
   "倒接第": "leads into segment",
-  "段开头": "opening of segment"
+  "段开头": "opening of segment",
+  "这一段太短": "This segment is too short",
+  "总共": "total",
+  "两头锁住": "locked at both ends",
+  "没有新内容了": "leaving no new content",
+  "过渡段": "Bridge segment",
+  "开头接第": "opening joins segment",
+  "结尾接第": "ending joins segment",
+  "段承接": "continues"
 }

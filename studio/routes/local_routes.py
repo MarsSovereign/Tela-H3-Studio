@@ -98,7 +98,12 @@ def api_seq_status(project_id: str = "") -> dict[str, Any]:
                 continue
             pk = str(t.get("prev_key") or "")
             src = alive.get(pk)
-            tl.append({"key": t["key"], "n": t.get("no") or n, "at": t.get("at") or int(tr.stat().st_mtime), "seed": t.get("seed"),
+            srcs = []
+            for s in _segs.take_srcs(t):
+                a = alive.get(str(s["key"]))
+                srcs.append({"key": s["key"], "dir": s.get("dir", ""), "sid": a[0] if a else (s.get("sid") or ""),
+                             "no": a[1] if a else (s.get("no") or 0), "gone": a is None})
+            tl.append({"srcs": srcs,"key": t["key"], "n": t.get("no") or n, "at": t.get("at") or int(tr.stat().st_mtime), "seed": t.get("seed"),
                        "reroll": bool(t.get("reroll")), "ctx": t.get("ctx", 0), "ui_snap": t.get("ui_snap"),
                        "prev_key": t.get("prev_key"),
                        "prev_sid": src[0] if src else (t.get("prev_sid") or ""), "prev_no": src[1] if src else (t.get("prev_no") or 0),

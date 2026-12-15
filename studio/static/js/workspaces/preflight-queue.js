@@ -697,6 +697,7 @@ function _pqBuildImagePayload() {
     lora: state.image.lora, lora_strength: state.image.loraStr,
     extra_loras: _serializeExtraLoras('image'),  // Local: beginner rows too
     image_vae: isPro ? document.getElementById('piImgVae').value : 'auto',
+    snapback: isPro ? (document.getElementById('piSnapback')?.value || 'auto') : 'auto',  // Local: Ideogram edits
     text_encoder: isPro ? document.getElementById('piTextEnc').value : '',
     prompt: state.image.prompt,
     keep_raw_prompt: isPro ? document.getElementById('piKeepRaw').checked : false,

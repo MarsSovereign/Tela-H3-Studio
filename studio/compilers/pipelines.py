@@ -2536,6 +2536,21 @@ def compile_image_plan(
     is_inpaint = submode == "inpaint"
     prefer_role = "ref2va" if is_inpaint else "image"
 
+    if _lx.is_ideogram_ckpt(req.checkpoint):  # Local: Ideogram 4.6 has its own command
+        ideo_refs = [r.strip() for r in req.ref_images if r.strip()] or ([req.ref_image.strip()] if req.ref_image.strip() else [])
+        if (req.canvas_path or "").strip():
+            ideo_refs = [req.canvas_path.strip(), *ideo_refs]
+        ideo_vplan = app_attr("evaluate_vram_and_window", evaluate_vram_and_window)(
+            vram_total_gb=vram_gb, vram_free_gb=vram_free_gb, commit_avail_gb=commit_avail_gb, ckpt_precision="int8",
+            dit_quant="auto", width=tw, height=th, frames=1, is_image=True, is_swap=False, has_video_ref=False,
+            ref_img_count=len(ideo_refs), cfg=1.0, spark_off=False, spark_warmup=None, has_dwd=False, window_mode="off",
+            window_frames=141, window_overlap=39, vram_policy=policy, text_int4=text_int4, text_quant=text_quant,
+            text_encoder="", vram_budget_mode=str(cfg.get("vram_budget_mode") or "recommended"),
+            vram_budget_custom_gb=float(cfg.get("vram_budget_custom_gb") or 0.0), tela_version=tela_ver, refiner_host=False,
+        )
+        return _lx.ideogram_plan(req, cfg, doc, ctx, size=size, refs=ideo_refs[:9], out_path_str=out_path_str,
+                                 prompt_arg=prompt_arg, vplan=ideo_vplan, conflicts=[])
+
     scan_fn = app_attr("scan_models_directory", scan_models_directory)
     res_spec_fn = app_attr("resolve_model_cli_spec", resolve_model_cli_spec)
     scan_img = scan_fn(

@@ -31,6 +31,12 @@ def _tasks() -> Any:
     return app_attr("TASKS")
 
 
+@router.get("/api/ideogram")
+def api_ideogram() -> dict[str, Any]:
+    # Ideogram 4.6 files in every model root (Studio's own scan keeps H3 only).
+    return _lx.ideogram_scan(app_attr("load_config", load_config)())
+
+
 @router.get("/api/plato-keys")
 def api_plato_keys() -> dict[str, Any]:
     # Plato Keys (tela's plato_keys/ plus ComfyUI's clip_projections/ and platos_key/) and the small

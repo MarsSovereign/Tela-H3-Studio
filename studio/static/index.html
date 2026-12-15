@@ -2118,6 +2118,14 @@
               <div class="lbl">生图主模型</div>
               <select id="piCkpt" onchange="updateImgEngineBadge();refreshCompatibilitySelects();schedulePreview()"></select>
             </div>
+            <div id="piSnapbackWrap" class="hidden"><!-- Local: Ideogram 4.6 -->
+              <div class="lbl">Ideogram 改图背景锁定 (<code class="mono">--snapback</code>)</div>
+              <select id="piSnapback" onchange="schedulePreview()" title="有参考图时生效：锁定=没改到的地方逐像素保持原图；不锁=整张重画（换光、换场景、多图合成用）">
+                <option value="auto">自动（单图改图锁定）</option>
+                <option value="on">锁定背景（局部改图）</option>
+                <option value="off">不锁（整张重画 / 多图合成）</option>
+              </select>
+            </div>
             <div>
               <div class="lbl">2D 生图 VAE (--image-vae)</div>
               <select id="piImgVae" onchange="updateCli()"></select>

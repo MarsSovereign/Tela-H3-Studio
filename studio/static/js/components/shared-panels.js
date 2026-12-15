@@ -179,7 +179,9 @@ export function populateModelSelectors() {
   // L1 hard rule: Video & Image exclude Viggle Remake checkpoints; Video & Swap exclude image-only checkpoints
   _spFillKeep('pvCkpt', optDit(videoDits, '自动选择最佳视频底座'), 'auto');
   _spFillKeep('psCkpt', optDit(swapDits, '自动匹配当前换人/编辑底座'), 'auto');
+  const prevImgCkpt = document.getElementById('piCkpt')?.value || '';
   _spFillKeep('piCkpt', optDit(imgDits, '自动（默认优先 H3-Image，未装时自动降级视频底座）'), 'auto');
+  globalThis.marsAfterFillImgCkpt?.(prevImgCkpt);  // Local: Ideogram 4.6 entries
 
   // Local: the bare default only resolves to official filenames; offer it only when one is installed.
   const teHtml = (tes.length && !tes.some(t => t.is_official) ? '' : `<option value="">默认 Qwen3-VL 32B INT8</option>`) +
@@ -449,6 +451,7 @@ export function updateImgEngineBadge() {
       el.textContent = '尚未安装生图模型';
     }
   });
+  if (globalThis.marsIdeogramBadge?.(ckpt)) return;  // Local: Ideogram 4.6
   ['bImgEngineNote', 'pImgEngineNote'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;

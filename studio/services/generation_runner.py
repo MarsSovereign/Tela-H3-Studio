@@ -562,7 +562,8 @@ def _worker_gen_image(
     prompt = req.prompt.strip()
     if not prompt and (req.image_submode or "").strip().lower() == "inpaint" and req.facefix:
         prompt = "Restore crisp natural facial details matching surrounding skin tone and lighting"
-    if refs and not req.keep_raw_prompt and "<Picture" not in prompt and not _is_complete_prompt(prompt):
+    ideo = _lx.is_ideogram_ckpt(req.checkpoint)  # Local: Ideogram reads plain "the first image" wording, no <Picture n>
+    if refs and not ideo and not req.keep_raw_prompt and "<Picture" not in prompt and not _is_complete_prompt(prompt):
         if len(refs) == 1:
             prompt = f"Portrait of the character from <Picture 1>, {prompt}"
         else:
@@ -594,7 +595,9 @@ def _worker_gen_image(
     final_lora = eff["lora"]
     is_h3_img = "image" in final_ckpt.lower()
     if tasks is not None:
-        if is_h3_img:
+        if ideo:
+            tasks.log(f"执行 Ideogram 4.6 生图 ({eff.get('size')}, 底座: {final_ckpt}, 参考图={len(refs)}) ...")  # Local
+        elif is_h3_img:
             tasks.log(f"执行超清生图 ({size}, 命中原生 H3-Image 底座: {final_ckpt}, 参考图={len(refs)}) ...")
         elif (req.image_submode or "standard").strip().lower() == "inpaint":
             tasks.log(f"执行静帧局部重绘 / FaceFix ({size}, 底座: {final_ckpt}, denoise={req.denoise:g}) ...")

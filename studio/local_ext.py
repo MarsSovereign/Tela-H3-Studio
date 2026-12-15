@@ -281,7 +281,119 @@ def seq_inject(plan: dict[str, Any], req: Any) -> None:
     app_attr("TASKS").log("[seq] tela: " + " ".join(str(x) for x in plan["cmd"]))
 
 
+# ------------------------------------------------------------------ Ideogram 4.6 (tela 0.5.21+)
+# Studio's scanner keeps H3 files only, so Ideogram has its own scan and its own command: tela picks the
+# ideogram4 family from the checkpoint and finds qwen3vl_8b_*.safetensors + flux2-vae.safetensors by itself
+# in the model roots ($TELA_MODELS / $COMFYUI_MODELS). CFG-free, euler only, 12 steps, no --prompt-neg.
+def is_ideogram_ckpt(ckpt: str) -> bool:
+    return "ideogram" in re.split(r"[\\/]", ckpt or "")[-1].lower()
+
+
+def _ideo_files(root: Path, sub: str, want) -> list[Path]:
+    base = root / sub
+    if not base.is_dir():
+        return []
+    try:
+        return [p for p in base.rglob("*.safetensors") if want(p)]
+    except OSError:
+        return []
+
+
+def ideogram_scan(cfg: dict[str, Any]) -> dict[str, Any]:
+    dits: list[dict[str, Any]] = []
+    loras: list[dict[str, Any]] = []
+    has_te = has_vae = False
+    for root in _local_model_roots(cfg):
+        for p in _ideo_files(root, "diffusion_models", lambda p: "ideogram" in p.name.lower()):
+            dits.append({"filename": p.name, "path": str(p), "size_gb": round(p.stat().st_size / 1024**3, 1)})
+        # DiT LoRAs only: the "magic prompt" LoRA is for the Qwen3-VL text model, not for rendering.
+        for p in _ideo_files(root, "loras", lambda p: "ideogram" in str(p).lower() and "qwen3vl" not in p.name.lower()):
+            loras.append({"filename": p.name, "path": str(p), "size_gb": round(p.stat().st_size / 1024**3, 2)})
+        has_te = has_te or bool(_ideo_files(root, "text_encoders", lambda p: p.name.lower().startswith("qwen3vl_8b")))
+        has_vae = has_vae or bool(_ideo_files(root, "vae", lambda p: "flux2" in p.name.lower()))
+    missing = [n for n, ok in (("qwen3vl_8b_int8_convrot.safetensors (text_encoders)", has_te), ("flux2-vae.safetensors (vae)", has_vae)) if not ok]
+    return {"dits": dits, "loras": loras, "has_text_encoder": has_te, "has_vae": has_vae, "missing": missing}
+
+
+def _ideo_size(size: str) -> str:
+    w, h = [int(x) for x in size.lower().split("x")]
+    snap = lambda v: max(256, min(4096, int(round(v / 32.0)) * 32))
+    w, h = snap(w), snap(h)
+    while w * h > 4096 * 4096:
+        w, h = snap(w * 0.95), snap(h * 0.95)
+    return f"{w}x{h}"
+
+
+def ideogram_plan(req: Any, cfg: dict[str, Any], doc: dict[str, Any], ctx: Any, *, size: str, refs: list[str],
+                  out_path_str: str, prompt_arg: str, vplan: dict[str, Any], conflicts: list[dict[str, Any]]) -> dict[str, Any]:
+    from studio.compilers.pipelines import TELA_EXE, _build_compiled_plan_envelope, _device_cli_flags, _format_cmd_display
+
+    def warn(cid: str, msg: str) -> None:
+        conflicts.append({"id": cid, "layer": "L1", "severity": "warn", "hard": False, "message": msg})
+
+    scan = ideogram_scan(cfg)
+    ckpt = (req.checkpoint or "").strip()
+    hit = next((d for d in scan["dits"] if d["path"] == ckpt or d["filename"] == Path(ckpt).name), None)
+    ckpt_cli = hit["path"] if hit else ckpt
+    for m in scan["missing"]:
+        warn("ideogram_missing_file", f"Ideogram 缺少 {m}，tela 会找不到它")
+    if (req.image_submode or "standard").strip().lower() == "inpaint" or (req.canvas_path or "").strip():
+        warn("ideogram_no_inpaint", "Ideogram 没有局部重绘（--canvas），这次按参考图改图跑；底图请放进参考图")
+    out_size = _ideo_size(size)
+    snap = (getattr(req, "snapback", "") or "auto").strip().lower()
+    steps = int(req.steps or 0) or 12
+    tela_exe = app_attr("TELA_EXE", TELA_EXE)
+    cmd = [str(tela_exe), "render", *app_attr("_device_cli_flags", _device_cli_flags)(doc, cfg), *ctx.models_args,
+           "--checkpoint", ckpt_cli, "--steps", str(steps), "--seed", str(req.seed)]
+    # Edits keep ref[0]'s exact size (tela sizes from it when --size is left out), which pixel-exact
+    # snapback needs; only free restyles / multi-ref fusions (snapback off) use the chosen size.
+    if not refs or snap == "off":
+        cmd += ["--size", out_size]
+    for r in refs:
+        cmd += ["--ref", r]
+    if refs and snap in ("on", "off"):
+        cmd += ["--snapback", snap]
+    lora_specs: list[str] = []
+    pool = {d["filename"]: d["path"] for d in scan["loras"]}
+    for it in getattr(req, "extra_loras", None) or []:
+        f = str((it.get("file") if isinstance(it, dict) else getattr(it, "file", "")) or "").strip()
+        s = float((it.get("strength") if isinstance(it, dict) else getattr(it, "strength", 0.8)) or 0.8)
+        if f and f.lower() != "none":
+            lora_specs.append(f"{pool.get(Path(f).name, f)}:{s:g}")
+    for spec in lora_specs:
+        cmd += ["--lora", spec]
+    budget = "" if vplan.get("vram_budget_mode") == "full" else (vplan.get("vram_budget") or "")
+    if budget:
+        cmd += ["--vram-budget", budget]
+    if float(req.cfg or 1.0) > 1.0:
+        warn("ideogram_cfg", "Ideogram 不用 CFG，已按 1.0 跑（负面词也不会用）")
+    cmd += [*parse_extra(req.extra_args), "--preview", "on", "--prompt", prompt_arg, "-o", out_path_str]
+    return _build_compiled_plan_envelope(
+        cmd=cmd,
+        cmd_display=_format_cmd_display(cmd),
+        effective={
+            "checkpoint": Path(ckpt_cli).name, "ckpt_role": "ideogram", "ckpt_precision": "int8" if "int8" in ckpt_cli.lower() else "bf16",
+            "lora": "none", "lora_family": "", "extra_loras": lora_specs, "image_submode": "standard",
+            "upscaler": "", "upscaler_family": "", "dials": [], "guidance": "", "slg": "", "refiner_residency": "auto",
+            "metadata_mode": "", "refmods": [], "size": out_size, "frames": 1, "cfg": 1.0, "use_window": False,
+            "vram_budget": budget, "gpu_limit": 0, "gpu_device": int(doc.get("gpu_device") or 0),
+            "gpu_count": int(doc.get("gpu_count") or 1), "engine": "ideogram4.6", "snapback": snap,
+        },
+        vram_plan=vplan,
+        conflicts=conflicts,
+        extra_fields={"model_conflicts": []},
+    )
+
+
+def parse_extra(raw: str) -> list[str]:
+    from studio.compilers.pipelines import parse_extra_cli_args
+    return parse_extra_cli_args(raw or "")
+
+
 __all__ = [
+    "is_ideogram_ckpt",
+    "ideogram_scan",
+    "ideogram_plan",
     "_root_dir",
     "_pin_model_roots",
     "_comfy_models_dir",

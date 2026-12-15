@@ -419,6 +419,71 @@ function marsAfterRefreshCompatibilitySelects() {
   ['video', 'swap', 'image'].forEach(f => renderBeginnerLoras(f, focusBox));
 }
 
+// Local: Ideogram 4.6 (tela 0.5.21+). Its checkpoints come from /api/ideogram (Studio's scan keeps H3 only)
+// and sit in their own group in the image model list; the backend builds a separate command for them.
+let IDEOGRAM_SCAN = { dits: [], missing: [] };
+
+function isIdeogramCkpt(v) { return String(v || '').toLowerCase().includes('ideogram'); }
+
+function marsAfterFillImgCkpt(prev) {
+  const el = document.getElementById('piCkpt');
+  if (!el) return;
+  el.querySelector('optgroup[data-ideogram]')?.remove();
+  const dits = IDEOGRAM_SCAN.dits || [];
+  if (dits.length) {
+    const g = document.createElement('optgroup');
+    g.dataset.ideogram = '1';
+    g.label = I18n.text('Ideogram 4.6（文字海报 / 改图 · 12 步）');
+    const miss = (IDEOGRAM_SCAN.missing || []).length ? ' ⚠' : '';
+    g.innerHTML = dits.map(d => `<option value="${esc(d.filename)}" data-i18n-skip>${esc(d.filename)} (${d.size_gb}G)${miss}</option>`).join('');
+    el.appendChild(g);
+  }
+  if (prev && [...el.options].some(o => o.value === prev)) el.value = prev;
+  marsIdeogramUi();
+}
+
+function marsIdeogramUi() {
+  const on = isIdeogramCkpt(document.getElementById('piCkpt')?.value);
+  document.getElementById('piSnapbackWrap')?.classList.toggle('hidden', !on);
+  document.getElementById('piImgVae')?.closest('div')?.classList.toggle('hidden', on);
+}
+
+function marsIdeogramBadge(ckpt) {
+  marsIdeogramUi();
+  if (!isIdeogramCkpt(ckpt)) return false;
+  ['bImgEngineBadge', 'pImgEngineBadge'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.className = 'badge b-green'; el.textContent = I18n.text('Ideogram 4.6 · 12 步'); }
+  });
+  ['bImgEngineNote', 'pImgEngineNote'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.style.color = 'var(--ink-3)';
+    const miss = (IDEOGRAM_SCAN.missing || []);
+    el.textContent = miss.length
+      ? I18n.text('Ideogram 缺文件：') + miss.join('、')
+      : I18n.text('Ideogram：写英文自然句，要出现的字用引号括起来；参考图用 the first image / the second image 指代，不用 <Picture n>。不用 CFG、负面词和采样器设置。');
+  });
+  return true;
+}
+
+async function loadIdeogram() {
+  try { IDEOGRAM_SCAN = await apiJson('/api/ideogram'); } catch { IDEOGRAM_SCAN = { dits: [], missing: [] }; }
+  marsAfterFillImgCkpt(document.getElementById('piCkpt')?.value || '');
+}
+
+// The workspace snapshot may hold an Ideogram model that only appears once /api/ideogram answers.
+function restoreIdeogramCkpt() {
+  let snap = null;
+  try { snap = JSON.parse(localStorage.getItem(WORKSPACE_KEY) || 'null'); } catch {}
+  const want = snap?.allFields?.piCkpt;
+  const el = document.getElementById('piCkpt');
+  if (el && isIdeogramCkpt(want) && [...el.options].some(o => o.value === want)) {
+    el.value = want;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+}
+
 function marsOnBoot() {
   document.addEventListener('mousedown', e => {
     if (_ssOpen && !_ssOpen.pop.contains(e.target) && !_ssOpen.sel._ss.btn.contains(e.target)) ssClose();
@@ -429,6 +494,7 @@ function marsOnBoot() {
   window.addEventListener('resize', () => ssClose());
   SEARCH_SELECT_IDS.forEach(id => enhanceSearchSelect(document.getElementById(id)));
   ['video', 'swap', 'image'].forEach(f => renderExtraLoras(f));
+  loadIdeogram().then(() => { if (!_wsRestoring) restoreIdeogramCkpt(); });
   restoreWorkspaceSession();  // reopen exactly where the page was left
   window.SeqUI?.init();  // 多段
   if (mode === 'pro' && ['standard', 'multiref', 'fl2va', 'shots'].includes(state.video.submode || 'standard')) setVidSubmode('seq');
@@ -444,5 +510,5 @@ function marsOnBoot() {
 Object.assign(globalThis, {
   _mirrorNumInput, snapshotRecipeFields, restoreRecipeFields, enhanceSearchSelect, ssOpenFor, ssClose,
   renderBeginnerLoras, audioLockPayload, marsAfterRenderExtraLoras, marsAfterUpdateExtraLora,
-  marsAfterRefreshCompatibilitySelects, marsOnBoot, saveWorkspaceNow, marsClearWorkspaceSession, marsWsRestoring,
+  marsAfterRefreshCompatibilitySelects, marsOnBoot, marsAfterFillImgCkpt, marsIdeogramBadge, saveWorkspaceNow, marsClearWorkspaceSession, marsWsRestoring,
 });

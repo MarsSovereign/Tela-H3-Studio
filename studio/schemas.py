@@ -317,6 +317,7 @@ class ImageGenReq(CommonGenMixin, PromptInpaintMixin):
     image_submode: str = "standard"  # standard | inpaint
     lora: str = "none"
     image_vae: str = "auto"  # auto | off | <filename>
+    snapback: str = "auto"  # Local: Ideogram edits — auto | on | off
     aspect: str = "9:16"
     megapixels: str = "4mp"
     size: str = ""

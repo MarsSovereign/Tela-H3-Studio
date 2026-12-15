@@ -77,6 +77,13 @@ def api_seq_status(project_id: str = "") -> dict[str, Any]:
     except (OSError, json.JSONDecodeError):
         data = {}
     out = []
+    # key -> (segment, number) of every version still on disk, to say which version each one continues from
+    alive: dict[str, tuple[str, int]] = {}
+    for sid, e in data.items():
+        if isinstance(e, dict):
+            for t in _segs.seg_takes(e)[0]:
+                if Path(str(t.get("raw") or "")).is_file():
+                    alive[t["key"]] = (sid, int(t.get("no") or 0))
     for sid, e in data.items():
         if not isinstance(e, dict):
             continue
@@ -89,9 +96,13 @@ def api_seq_status(project_id: str = "") -> dict[str, Any]:
             tr, tb = Path(str(t.get("raw") or "")), Path(str(t.get("body") or ""))
             if not tr.is_file():
                 continue
-            tl.append({"key": t["key"], "n": n, "at": t.get("at") or int(tr.stat().st_mtime), "seed": t.get("seed"),
+            pk = str(t.get("prev_key") or "")
+            src = alive.get(pk)
+            tl.append({"key": t["key"], "n": t.get("no") or n, "at": t.get("at") or int(tr.stat().st_mtime), "seed": t.get("seed"),
                        "reroll": bool(t.get("reroll")), "ctx": t.get("ctx", 0), "ui_snap": t.get("ui_snap"),
-                       "prev_key": t.get("prev_key"), "raw_url": outputs_url(tr, out_dir),
+                       "prev_key": t.get("prev_key"),
+                       "prev_sid": src[0] if src else (t.get("prev_sid") or ""), "prev_no": src[1] if src else (t.get("prev_no") or 0),
+                       "prev_gone": bool(pk) and src is None, "raw_url": outputs_url(tr, out_dir),
                        "body_url": outputs_url(tb, out_dir) if tb.is_file() else ""})
         out.append({
             "id": sid, "ctx": e.get("ctx", 0), "frames": e.get("frames", 0), "mtime": int(raw.stat().st_mtime),
@@ -128,6 +139,27 @@ def api_seq_take_select(body: SeqTakeSelectReq) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"ok": True, "key": t["key"]}
+
+
+class SeqTakeDeleteReq(BaseModel):  # 多段 — delete one version (+ optionally what continues from it)
+    project_id: str
+    seg_id: str
+    key: str
+    cascade: bool = False
+
+
+@router.post("/api/seq/take/delete")
+def api_seq_take_delete(body: SeqTakeDeleteReq) -> dict[str, Any]:
+    from studio import segments as _segs
+    if _tasks().running:
+        raise HTTPException(status_code=409, detail="正在出片，等这次跑完再删版本")
+    out_dir = _out_dir()
+    proj = out_dir / _segs.SEQ_SUBDIR / _segs.safe_id(body.project_id)
+    try:
+        res = _segs.delete_take(proj, out_dir / "videos", _segs.safe_id(body.seg_id), body.key, body.cascade)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True, **res}
 
 
 class SeqPackExportReq(BaseModel):  # 多段 project pack

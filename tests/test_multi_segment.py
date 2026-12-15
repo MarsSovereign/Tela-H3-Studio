@@ -177,6 +177,68 @@ class VersionTests(unittest.TestCase):
             self.assertEqual(len(man["takes"]), 2)  # nothing is deleted by switching
 
 
+class DeleteVersionTests(unittest.TestCase):
+    """Two segments: sA has #1 and #2; sB #1 continues from sA#1, sB #2 from sA#2. A clip of sB #1 sits in videos/."""
+
+    def _project(self, tmp: str) -> Path:
+        proj = Path(tmp) / segments.SEQ_SUBDIR / "p1"
+        proj.mkdir(parents=True)
+        vids = Path(tmp) / "videos"
+        vids.mkdir()
+        for n in ("a1", "a2", "b1", "b2"):
+            (proj / f"{n}.mp4").write_bytes(b"x")
+            (proj / f"{n}_body.mp4").write_bytes(b"x")
+        r = lambda n: str(proj / f"{n}.mp4")  # noqa: E731
+        man = {
+            "sA": {"raw": r("a2"), "active": "A2", "takes": [
+                {"key": "A1", "fp": "A1", "raw": r("a1"), "body": str(proj / "a1_body.mp4")},
+                {"key": "A2", "fp": "A2", "raw": r("a2"), "body": str(proj / "a2_body.mp4")}]},
+            "sB": {"raw": r("b1"), "active": "B1", "takes": [
+                {"key": "B1", "fp": "B1", "raw": r("b1"), "prev_key": "A1"},
+                {"key": "B2", "fp": "B2", "raw": r("b2"), "prev_key": "A2"}]},
+        }
+        (proj / "manifest.json").write_text(json.dumps(man), encoding="utf-8")
+        (vids / "proj_第2段.mp4").write_bytes(b"x")  # old-style clip: found through seq_segments + its name
+        (vids / "proj_第2段.meta.json").write_text(json.dumps({"seq_segments": [
+            {"id": "sA", "index": 0, "raw": r("a1")}, {"id": "sB", "index": 1, "raw": r("b1")}]}), encoding="utf-8")
+        (vids / "proj_第1段.mp4").write_bytes(b"x")  # new-style clip of sA #2: must survive
+        (vids / "proj_第1段.meta.json").write_text(json.dumps({"seq_take": {"raw": r("a2")}}), encoding="utf-8")
+        return proj
+
+    def test_keep_children_marks_them_as_continuing_from_a_deleted_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = self._project(tmp)
+            with patch.object(studio_app, "OUTPUT_DIR", Path(tmp)):
+                client = TestClient(studio_app.app)
+                st = {s["id"]: s for s in client.get("/api/seq/status", params={"project_id": "p1"}).json()["segments"]}
+                self.assertEqual([(t["n"], t["prev_sid"], t["prev_no"], t["prev_gone"]) for t in st["sB"]["takes"]],
+                                 [(1, "sA", 1, False), (2, "sA", 2, False)])
+                res = client.post("/api/seq/take/delete", json={"project_id": "p1", "seg_id": "sA", "key": "A1"}).json()
+                self.assertEqual(res["deleted"], [{"seg_id": "sA", "no": 1}])
+                self.assertEqual(res["outputs"], [])  # the clip was of sB #1, which is kept
+                st = {s["id"]: s for s in client.get("/api/seq/status", params={"project_id": "p1"}).json()["segments"]}
+            self.assertEqual([t["n"] for t in st["sA"]["takes"]], [2])  # numbers stay, #2 is not renumbered
+            b1 = st["sB"]["takes"][0]
+            self.assertEqual((b1["n"], b1["prev_sid"], b1["prev_no"], b1["prev_gone"]), (1, "sA", 1, True))
+            self.assertFalse((proj / "a1.mp4").exists())
+            self.assertFalse((proj / "a1_body.mp4").exists())
+
+    def test_cascade_deletes_children_their_clips_and_moves_the_main_line(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = self._project(tmp)
+            res = segments.delete_take(proj, Path(tmp) / "videos", "sA", "A1", cascade=True)
+            self.assertEqual(sorted((d["seg_id"], d["no"]) for d in res["deleted"]), [("sA", 1), ("sB", 1)])
+            self.assertEqual(res["outputs"], ["proj_第2段.mp4"])
+            self.assertEqual(res["main_changed"], ["sB"])  # sB's main was #1
+            man = json.loads((proj / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(man["sB"]["active"], "B2")
+            self.assertEqual(man["sB"]["raw"], str(proj / "b2.mp4"))
+            self.assertTrue((Path(tmp) / "videos" / "proj_第1段.mp4").exists())
+            # deleting the last version of a segment removes the segment's entry
+            segments.delete_take(proj, Path(tmp) / "videos", "sB", "B2", cascade=False)
+            self.assertNotIn("sB", json.loads((proj / "manifest.json").read_text(encoding="utf-8")))
+
+
 class OutputTests(unittest.TestCase):
     def test_normal_run_outputs_only_the_segments_that_ran_without_joining(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

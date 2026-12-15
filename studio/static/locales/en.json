@@ -5296,5 +5296,8 @@
   "格式扩写": "format expansion",
   "请先写几个词再扩写": "Write a few words first, then expand",
   "可直接用": "works directly",
-  "没有返回有效的": "returned no valid"
+  "没有返回有效的": "returned no valid",
+  "等这次跑完再删版本": "wait for this run to finish before deleting a version",
+  "正在出片，等这次跑完再删版本": "Rendering; wait for this run to finish before deleting a version",
+  "这个版本已经不在了": "This version no longer exists"
 }

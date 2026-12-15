@@ -126,6 +126,14 @@ body.vid-seq #p-video button[onclick^="aiVideoPrompt"] { display: none !importan
 .sq-take { border: 1px solid var(--line); background: var(--surface); border-radius: 7px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
 .sq-take.view { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(37,99,235,0.12); }
 .sq-take.main { font-weight: 600; color: var(--blue); }
+.sq-take.stale { border-color: var(--amber-l); background: var(--amber-s); }
+.sq-take-from { color: var(--ink-3); font-weight: 400; }
+.sq-take-x { margin-left: 5px; color: var(--ink-3); font-weight: 400; padding: 0 2px; border-radius: 4px; }
+.sq-take-x:hover { color: #fff; background: #dc2626; }
+.sq-from { display: block; flex: 1 1 100%; order: 4; }
+.sq-from.sq-warn { display: block; }
+.sq-ask { width: min(520px, 92vw); }
+.sq-ask-body { font-size: 13px; line-height: 1.6; color: var(--ink); }
 .sq-warn { color: #d97706; }
 /* per-segment LoRAs */
 .sq-loras { flex: 1 1 100%; width: 100%; display: flex; flex-direction: column; gap: 5px; min-width: 0; }

@@ -499,6 +499,12 @@ def seg_takes(entry: dict[str, Any]) -> tuple[list[dict[str, Any]], str]:
         takes = [{"key": entry.get("fp") or "legacy", "fp": entry.get("fp") or "", "raw": entry.get("raw"),
                   "body": entry.get("body") or "", "body_key": entry.get("body_key") or "",
                   "ctx": entry.get("ctx", 0), "frames": entry.get("frames", 0)}]
+    # every version keeps the number it was born with (#1, #2, ...), so deleting one never renumbers the others
+    top = max((int(t.get("no") or 0) for t in takes), default=0)
+    for t in takes:
+        if not t.get("no"):
+            top += 1
+            t["no"] = top
     active = str(entry.get("active") or (takes[-1]["key"] if takes else ""))
     return takes, active
 
@@ -529,6 +535,119 @@ def select_take(proj_dir: Path, sid: str, key: str) -> dict[str, Any]:
                  body_key=t.get("body_key", ""), ctx=t.get("ctx", 0), frames=t.get("frames", 0))
     man_p.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     return t
+
+
+def _take_outputs(videos_dir: Path, raws: set[str]) -> list[Path]:
+    """Clips 出片 copied into videos/ from these versions (matched by the version's raw file in their .meta.json)."""
+    found: list[Path] = []
+    if not raws or not videos_dir.is_dir():
+        return found
+    for meta_p in videos_dir.rglob("*.meta.json"):
+        if "段" not in meta_p.name:
+            continue
+        try:
+            meta = json.loads(meta_p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        clip = meta_p.with_name(meta_p.name[: -len(".meta.json")] + ".mp4")
+        tk = meta.get("seq_take") if isinstance(meta, dict) else None
+        if isinstance(tk, dict):
+            hit = str(tk.get("raw") or "") in raws
+        else:  # clips made before seq_take existed: the result list holds every segment; the name says which one
+            hit = any(isinstance(r, dict) and str(r.get("raw") or "") in raws and f"第{int(r.get('index', -9)) + 1}段" in clip.stem
+                      for r in (meta.get("seq_segments") or []) if isinstance(meta, dict))
+        if hit:
+            found.append(clip)
+    return found
+
+
+def take_children(manifest: dict[str, Any], keys: set[str]) -> list[tuple[str, dict[str, Any]]]:
+    """Every version (in any segment) made by continuing from one of `keys`, and from those, and so on."""
+    out: list[tuple[str, dict[str, Any]]] = []
+    seen = set(keys)
+    frontier = set(keys)
+    while frontier:
+        nxt: set[str] = set()
+        for sid, e in manifest.items():
+            if not isinstance(e, dict):
+                continue
+            for t in seg_takes(e)[0]:
+                if t["key"] not in seen and t.get("prev_key") in frontier:
+                    seen.add(t["key"])
+                    nxt.add(t["key"])
+                    out.append((sid, t))
+        frontier = nxt
+    return out
+
+
+def delete_take(proj_dir: Path, videos_dir: Path, sid: str, key: str, cascade: bool) -> dict[str, Any]:
+    """Delete one version of a segment: its cached files and the clips 出片 made from it.
+
+    cascade=True also deletes every version that continues from it (in the following segments, recursively);
+    otherwise those are kept and remember the number of the version they came from, so the UI can say it is gone.
+    If a deleted version was on the main line, the newest remaining version of that segment takes its place.
+    """
+    man_p = proj_dir / "manifest.json"
+    manifest = json.loads(man_p.read_text(encoding="utf-8")) if man_p.is_file() else {}
+    for e in manifest.values():  # old one-result entries become a takes list, so numbers and marks stick
+        if isinstance(e, dict):
+            e["takes"] = seg_takes(e)[0]
+    entry = manifest.get(sid)
+    if not isinstance(entry, dict):
+        raise ValueError("这一段还没有出过片")
+    target = next((t for t in seg_takes(entry)[0] if t["key"] == key), None)
+    if not target:
+        raise ValueError("这个版本已经不在了")
+    children = take_children(manifest, {key})
+    doomed: dict[str, set[str]] = {sid: {key}}
+    if cascade:
+        for csid, t in children:
+            doomed.setdefault(csid, set()).add(t["key"])
+    raws: set[str] = set()
+    deleted: list[dict[str, Any]] = []
+    main_changed: list[str] = []
+    for dsid, dkeys in doomed.items():
+        e = manifest.get(dsid)
+        if not isinstance(e, dict):
+            continue
+        takes, active = seg_takes(e)
+        keep = []
+        for t in takes:
+            if t["key"] in dkeys:
+                raws.add(str(t.get("raw") or ""))
+                _drop_take_files(t)
+                deleted.append({"seg_id": dsid, "no": t.get("no")})
+            else:
+                keep.append(t)
+        keep = [t for t in keep if Path(str(t.get("raw") or "")).is_file()]
+        if not keep:
+            manifest.pop(dsid, None)
+            main_changed.append(dsid)
+            continue
+        if active in dkeys or not any(t["key"] == active for t in keep):
+            new = keep[-1]
+            e.update(active=new["key"], fp=new.get("fp", ""), raw=new["raw"], body=new.get("body", ""),
+                     body_key=new.get("body_key", ""), ctx=new.get("ctx", 0), frames=new.get("frames", 0))
+            main_changed.append(dsid)
+        e["takes"] = keep
+    if not cascade:
+        # the kept children remember which version they came from (its key is gone from every segment now)
+        for csid, t in children:
+            if t.get("prev_key") != key:
+                continue
+            for kt in seg_takes(manifest.get(csid) or {})[0]:
+                if kt["key"] == t["key"]:
+                    kt["prev_sid"], kt["prev_no"] = sid, target.get("no")
+    outs = []
+    for clip in _take_outputs(videos_dir, raws - {""}):
+        for f in (clip, clip.with_suffix(".meta.json")):
+            try:
+                f.unlink(missing_ok=True)
+            except OSError:
+                pass
+        outs.append(clip.name)
+    man_p.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"deleted": deleted, "outputs": outs, "main_changed": main_changed}
 
 
 def run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict[str, Any]) -> dict[str, Any]:
@@ -587,6 +706,7 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
     body_conts: list[bool] = []
     prev_raw: Path | None = None
     prev_fp = ""
+    prev_take: tuple[str, int] = ("", 0)  # (segment id, version number) the next segment continues from
     total_n = len(segs)
     for idx, seg in enumerate(segs):
         no = idx + 1
@@ -647,6 +767,7 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
         if not run_it and not raw_p.is_file():  # noqa: E501 (no version at all)
             log(f"[多段] 第 {no}/{total_n} 段未勾选运行，也没有缓存，跳过（不进成片）")
             prev_raw, prev_fp = None, ""
+            prev_take = ("", 0)
             prog.seg(sid, "skipped")
             results.append({"id": sid, "index": idx, "status": "skipped"})
             continue
@@ -759,6 +880,8 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
             while new_key in keys:
                 new_key += "+"
             cached = {"key": new_key, "fp": fp, "raw": str(out_raw), "at": int(time.time()),
+                      "no": max((int(t.get("no") or 0) for t in takes), default=0) + 1,
+                      "prev_sid": prev_take[0] if cont else "", "prev_no": prev_take[1] if cont else 0,
                       "seed": upd.get("seed", getattr(base, "seed", None)), "reroll": reroll, "prev_key": prev_fp if cont else "",
                       "ui_snap": seg.get("ui_snap")}
             takes.append(cached)
@@ -785,6 +908,7 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
         body_conts.append(bool(cont and prev_raw is not None))
         # the next segment's fingerprint names this exact version, so switching versions re-renders what continues from it
         prev_raw, prev_fp = out_raw, cached["key"]
+        prev_take = (sid, int(cached.get("no") or 0))
         results.append({"id": sid, "index": idx, "status": status, "raw": str(out_raw), "body": str(body_p),
                         "raw_url": deps["outputs_url"](out_raw), "body_url": deps["outputs_url"](body_p)})
 
@@ -864,6 +988,7 @@ def _emit_segments(req: Any, base: Any, segs: list[dict[str, Any]], results: lis
                 "checkpoint": str(base.checkpoint), "lora": str(base.lora), "size": f"{info['width']}x{info['height']}",
                 "seconds": round(info["frames"] / FPS, 2), "frames": info["frames"], "seed": base.seed,
                 "prompt": str(seg.get("prompt") or ""), "params": req.model_dump(), "seq_segments": results,
+                "seq_take": {"project_id": pid, "seg_id": r["id"], "raw": r.get("raw", "")},
             })
         except Exception as exc:  # noqa: BLE001 — metadata is best effort
             log(f"[多段] 写入成片信息失败（不影响成片）：{exc}")

@@ -469,9 +469,55 @@
   /** A continued segment whose main-line version was made from another version of the previous segment. */
   function chainStale(s, i) {
     const prev = i > 0 ? P.segs[i - 1] : null;
-    if (!prev || !(P.contEnabled && s.cont.on) || !s.out || !prev.out?.active) return false;
+    if (!prev || !(P.contEnabled && s.cont.on) || !s.out) return false;
     const t = (s.out.takes || []).find(x => x.key === s.out.active);
-    return !!(t && t.prev_key != null && t.prev_key !== prev.out.active);
+    return !!(t && t.prev_key && (t.prev_gone || t.prev_key !== prev.out?.active));
+  }
+  /** Which version of which segment a version continues from, and whether that still holds. */
+  function lineage(t) {
+    if (!t || !t.prev_key) return null;
+    const j = P.segs.findIndex(x => x.id === t.prev_sid);
+    const seg = j >= 0 ? `第 ${j + 1} 段` : '上一段';
+    const no = t.prev_no ? `#${t.prev_no}` : '某个版本';
+    if (t.prev_gone) return { short: no + '已删', warn: true, txt: `接自${seg} ${no}（这个版本已删除，开头和上一段对不上了，建议重跑）` };
+    const src = j >= 0 ? P.segs[j] : null;
+    const mainKey = src?.out?.active;
+    if (mainKey && mainKey !== t.prev_key) {
+      const mainNo = (src.out.takes || []).find(x => x.key === mainKey)?.n;
+      return { short: no, warn: true, txt: `接自${seg} ${no}，但${seg}主线现在是 #${mainNo ?? '?'}，要重跑才接得上` };
+    }
+    return { short: no, warn: false, txt: `接自${seg} ${no}${mainKey ? '（主线）' : ''}` };
+  }
+  /** Versions (any segment) made by continuing from one of `keys`, recursively: [{seg, i, t}]. */
+  function childrenOf(keys) {
+    const out = [], seen = new Set(keys);
+    let front = new Set(keys);
+    while (front.size) {
+      const nxt = new Set();
+      P.segs.forEach((sg, i) => (sg.out?.takes || []).forEach(t => {
+        if (!seen.has(t.key) && front.has(t.prev_key)) { seen.add(t.key); nxt.add(t.key); out.push({ seg: sg, i, t }); }
+      }));
+      front = nxt;
+    }
+    return out;
+  }
+  function listTakes(items) {
+    const by = new Map();
+    items.forEach(({ i, t }) => { if (!by.has(i)) by.set(i, []); by.get(i).push('#' + t.n); });
+    return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([i, ns]) => `第 ${i + 1} 段 ${ns.join('、')}`).join('；');
+  }
+  /** Small dialog with several answers; resolves with the chosen value (null = closed). */
+  function askChoice(title, html, buttons) {
+    return new Promise(resolve => {
+      const ov = document.createElement('div');
+      ov.className = 'sq-modal';
+      ov.innerHTML = `<div class="sq-modal-in sq-ask">
+        <div class="sq-modal-h"><b>${H(title)}</b></div><div class="sq-ask-body">${html}</div>
+        <div class="sq-row"><span class="sq-grow"></span>${buttons.map((b, k) => `<button type="button" class="btn btn-sm ${b.cls || ''}" data-k="${k}">${H(b.label)}</button>`).join('')}</div></div>`;
+      const done = v => { ov.remove(); resolve(v); };
+      ov.addEventListener('click', e => { const k = e.target?.dataset?.k; if (k != null) done(buttons[+k].value); else if (e.target === ov) done(null); });
+      document.body.appendChild(ov);
+    });
   }
   function outHtml(s, i) {
     const takes = s.out.takes || [];
@@ -480,16 +526,26 @@
     const shown = takes.find(t => t.key === showKey) || s.out;
     const src = shown.body_url || shown.raw_url;
     const isMain = showKey === act;
-    const chips = takes.map(t => `<button type="button" class="sq-take ${t.key === act ? 'main' : ''} ${t.key === showKey ? 'view' : ''}"
-        onclick="SeqUI.viewTake('${s.id}','${H(t.key)}')" title="${fmtTime(t.at)}${t.seed != null ? ' · 种子 ' + t.seed : ''}${t.reroll ? ' · 再抽' : ''}${t.key === act ? ' · 主线' : ''}">#${t.n}${t.key === act ? ' ★' : ''}</button>`).join('');
+    const chips = takes.map(t => {
+      const ln = lineage(t);
+      return `<button type="button" class="sq-take ${t.key === act ? 'main' : ''} ${t.key === showKey ? 'view' : ''} ${ln?.warn ? 'stale' : ''}"
+        onclick="SeqUI.viewTake('${s.id}','${H(t.key)}')" title="${fmtTime(t.at)}${t.seed != null ? ' · 种子 ' + t.seed : ''}${t.reroll ? ' · 再抽' : ''}${t.key === act ? ' · 主线' : ''}${ln ? ' · ' + H(ln.txt) : ''}">#${t.n}${t.key === act ? ' ★' : ''}${ln ? `<small class="sq-take-from"> ←${H(ln.short)}</small>` : ''}<span class="sq-take-x" title="删除这个版本" onclick="event.stopPropagation();SeqUI.delTake('${s.id}','${H(t.key)}')">✕</span></button>`;
+    }).join('');
+    const shownT = takes.find(t => t.key === showKey);
+    const ln = lineage(shownT);
+    const unknownFrom = !ln && shownT && i > 0 && P.contEnabled && s.cont.on && shownT.prev_key == null;
+    const kids = shownT ? childrenOf([shownT.key]).filter(c => c.t.prev_key === shownT.key) : [];
     return `<div class="sq-out">
         <video src="${H(src)}" controls preload="metadata"></video>
         <div class="sq-takes">
-          ${takes.length > 1 ? `<span class="sq-lbl">版本</span>${chips}` : ''}
+          ${takes.length ? `<span class="sq-lbl">版本</span>${chips}` : ''}
           ${takes.length > 1 && !isMain ? `<button type="button" class="btn btn-sm btn-blue" onclick="SeqUI.pickTake('${s.id}','${H(showKey)}')">设为主线</button>` : ''}
           <button type="button" class="btn btn-sm ${s.reroll ? 'btn-blue' : ''}" onclick="SeqUI.reroll('${s.id}')" title="参数不变，换个种子再出一版（旧版本都保留，可以随时切回来）">${s.reroll ? '✓ 下次运行再抽一次' : '🎲 再抽一次'}</button>
         </div>
-        <span class="sq-sub">${isMain ? '主线' : `正在看 #${(takes.find(t => t.key === showKey) || {}).n} · 不是主线`}${shown.ctx ? `（已去掉开头 ${shown.ctx} 帧承接部分）` : ''}${chainStale(s, i) ? ' · <b class="sq-warn">上一段换了版本，本段需要重跑才接得上</b>' : ''}</span>
+        <span class="sq-sub">${isMain ? '主线' : `正在看 #${(takes.find(t => t.key === showKey) || {}).n} · 不是主线`}${shown.ctx ? `（已去掉开头 ${shown.ctx} 帧承接部分）` : ''}</span>
+        ${ln ? `<span class="sq-sub sq-from ${ln.warn ? 'sq-warn' : ''}">↖ ${H(ln.txt)}</span>` : ''}
+        ${unknownFrom ? `<span class="sq-sub sq-from">↖ 接自上一段哪个版本：不清楚（旧版本没有记录）</span>` : ''}
+        ${kids.length ? `<span class="sq-sub sq-from">↘ ${H(listTakes(kids))} 是接着这个版本出的</span>` : ''}
       </div>`;
   }
 
@@ -622,10 +678,12 @@
       if (was !== !!live?.running) schedulePoll();
       paintLive();
       let changed = false;
+      const ids = new Set((d.segments || []).map(e => e.id));
+      P.segs.forEach(s => { if (s.out && !ids.has(s.id)) { s.out = null; changed = true; } });  // every version deleted
       (d.segments || []).forEach(e => {
         const s = P.segs.find(x => x.id === e.id);
         if (!s) return;
-        const key = (e.body_url || '') + (e.mtime || '') + (e.active || '') + ((e.takes || []).length);
+        const key = JSON.stringify(e);
         if (!s.out || s.out._k !== key) { s.out = Object.assign({}, e, { _k: key }); changed = true; }
       });
       if (changed) { save(); if (!box()?.contains(document.activeElement)) render(); }
@@ -809,6 +867,37 @@
       for (let j = i + 1; j < P.segs.length && P.contEnabled && P.segs[j].cont.on; j++) { P.segs[j].run = true; redo.push(j + 1); }
       save(); render(); refreshStatus();
       toast(`第 ${i + 1} 段主线换成 #${t?.n || ''}` + (redo.length ? `；承接它的第 ${redo.join('、')} 段已勾上运行，点生成会重跑并重新拼接` : '；点生成会重新拼接成片'));
+    },
+    async delTake(id, key) {
+      const s = segById(id); if (!s || !s.out) return;
+      if (live?.running) return toast('正在出片，等这次跑完再删版本');
+      const i = P.segs.indexOf(s);
+      const t = (s.out.takes || []).find(x => x.key === key); if (!t) return;
+      const kids = childrenOf([key]);
+      const head = `删除第 ${i + 1} 段 #${t.n}${key === s.out.active ? '（主线）' : ''}？<br>会删掉它的缓存文件和画廊里出过的这一段视频，<b>删了不能恢复</b>。`;
+      const pick = kids.length
+        ? await askChoice('删除版本', `${head}<br><br>下面这些版本是接着它出的：<br><b>${H(listTakes(kids))}</b><br>要一起删掉吗？保留的话会标成「接的版本已删除」。`,
+            [{ label: '取消', value: null }, { label: '保留它们，只删这个', value: 'keep' }, { label: '一起删除', value: 'all', cls: 'btn-red' }])
+        : await askChoice('删除版本', head, [{ label: '取消', value: null }, { label: '删除', value: 'one', cls: 'btn-red' }]);
+      if (!pick) return;
+      let res;
+      try {
+        res = await apiJson('/api/seq/take/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: P.projectId, seg_id: id, key, cascade: pick === 'all' }) });
+      } catch (e) { return toast('删除失败：' + (e.message || e)); }
+      delete viewTake[id];
+      await refreshStatus();
+      // segments whose main line moved: bring back the new main version's card settings, re-tick what continues from them
+      const redo = new Set();
+      (res.main_changed || []).forEach(sid => {
+        const sg = segById(sid); if (!sg) return;
+        const nt = (sg.out?.takes || []).find(x => x.key === sg.out.active);
+        if (nt?.ui_snap) { SNAP_KEYS.forEach(k => { if (k in nt.ui_snap && nt.ui_snap[k] !== null) sg[k] = JSON.parse(JSON.stringify(nt.ui_snap[k])); }); sg.lastSig = sigOf(sg); }
+        for (let j = P.segs.indexOf(sg) + 1; j < P.segs.length && P.contEnabled && P.segs[j].cont.on; j++) { P.segs[j].run = true; redo.add(j + 1); }
+      });
+      save(); render();
+      const n = (res.deleted || []).length, o = (res.outputs || []).length;
+      toast(`已删除 ${n} 个版本` + (o ? `、画廊里 ${o} 个片段` : '') + (redo.size ? `；承接的第 ${[...redo].sort((a, b) => a - b).join('、')} 段已勾上运行` : ''));
     },
     reroll(id) {
       const s = segById(id); if (!s) return;

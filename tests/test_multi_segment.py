@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import types
 import unittest
@@ -237,6 +239,30 @@ class DeleteVersionTests(unittest.TestCase):
             # deleting the last version of a segment removes the segment's entry
             segments.delete_take(proj, Path(tmp) / "videos", "sB", "B2", cascade=False)
             self.assertNotIn("sB", json.loads((proj / "manifest.json").read_text(encoding="utf-8")))
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
+class BeforeCanvasTests(unittest.TestCase):
+    def test_before_canvas_puts_the_next_opening_at_the_end_and_masks_only_the_new_part(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            nxt = tmp_p / "next.mp4"  # 40 frames: frame k has brightness 5*k, plus a tone
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=64x64:r=24:d=2",
+                            "-f", "lavfi", "-i", "sine=f=440:d=2", "-vf", "geq=lum='5*N':cb=128:cr=128",
+                            "-frames:v", "40", "-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p", "-shortest", str(nxt)], check=True)
+            canvas, mask = segments.build_canvas_before("ffmpeg", "ffprobe", nxt, 22, 73, tmp_p / "c.mp4")
+            self.assertEqual(segments.probe("ffprobe", canvas)["frames"], 73)
+            self.assertEqual(segments.probe("ffprobe", mask)["frames"], 73)
+
+            def luma(path: Path, n: int) -> float:
+                raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"select=eq(n\\,{n})", "-frames:v", "1",
+                                      "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, check=True).stdout
+                return sum(raw) / len(raw)
+            self.assertAlmostEqual(luma(canvas, 51), 0, delta=3)       # first locked frame = next frame 0
+            self.assertAlmostEqual(luma(canvas, 72), 5 * 21, delta=3)  # last = next frame 21
+            self.assertAlmostEqual(luma(canvas, 10), 0, delta=3)       # lead-in = clone of next frame 0
+            self.assertGreater(luma(mask, 50), 240)  # generate
+            self.assertLess(luma(mask, 51), 15)      # keep
 
 
 class OutputTests(unittest.TestCase):

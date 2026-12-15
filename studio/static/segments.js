@@ -78,7 +78,9 @@
    *  in this segment's numbering order (public first), so the <Picture n> tags the LLM writes match what tela gets.
    *  A continued segment's first frame is the previous tail (not sent to tela), so it is not sent here either. */
   function aiRequest(s, i) {
-    const cont = i > 0 && P.contEnabled && s.cont.on;
+    const cont = contFwd(i);
+    const bwd = contBack(i);
+    const nextSeg = bwd ? P.segs[i + 1] : null;
     const refs = refsOf(s);
     const pics = refs.filter(r => r.a.kind === 'image').map(r => r.a.path);
     const others = refs.filter(r => r.a.kind !== 'image').map(r => r.tag);
@@ -87,17 +89,18 @@
     const ctx = [];
     if (s.usePublic && P.pub.prompt.trim()) ctx.push(`公共设定（出片时会自动加在本段前面，不用重复写）：${P.pub.prompt.trim().slice(0, 300)}`);
     if (cont && prev && prev.prompt.trim()) ctx.push(`本段紧接上一段，开头画面就是上一段的结尾，动作和声音要顺着接下去。上一段：${prev.prompt.trim().slice(0, 400)}`);
+    if (bwd) ctx.push(`本段是下一段之前发生的事：本段的最后画面会被直接换成下一段的开头，所以结尾的人物位置、动作、景别和镜头角度都要自然地走到下一段开头的样子（写清楚最后一两秒怎么过渡过去，不要在结尾换镜头）。${nextSeg?.prompt?.trim() ? '下一段：' + nextSeg.prompt.trim().slice(0, 400) : ''}`);
     if (s.audio.mode === 'lock') ctx.push('本段的声音已经由程序直接锁定（对白或歌曲已经定好），它不是参考素材：不要用 <Audio n> 之类的标签指代它，不要写 audio reuse / fully_copy 之类的音频说明，也不要编写台词或歌词内容，只写人物的口型、表情和动作跟着正在播放的声音走');
     else if (s.audio.mode === 'mute') ctx.push('本段静音，不要写台词、对白、音效和音乐');
     if (ctx.length) notes = [notes, ...ctx.map(t => `（${t}）`)].filter(Boolean).join('\n');
     const sec = Number(s.seconds) || 5;
-    const firstOk = !cont && s.first?.path;
+    const firstOk = !cont && !bwd && s.first?.path;
     const write = (mode, images, role, label) => ({ url: '/api/ai-write-prompt', label,
       body: { mode, images, frame_role: role || '', other_refs: role ? [] : others, user_text: notes, seconds: sec, window_beats: 1 } });
     if (s.type === 'i2v' && firstOk) return write('video_standard', [s.first.path], '', '首帧图');
     if (s.type === 'fl2v') {
-      if (firstOk && s.last?.path) return write('video_fl2va', [s.first.path, s.last.path], '', '首帧 + 尾帧');
-      if (s.last?.path) return write('video_fl2va', [s.last.path], 'last', '尾帧图');
+      if (firstOk && s.last?.path && !bwd) return write('video_fl2va', [s.first.path, s.last.path], '', '首帧 + 尾帧');
+      if (s.last?.path && !bwd) return write('video_fl2va', [s.last.path], 'last', '尾帧图');
       if (firstOk) return write('video_fl2va', [s.first.path], 'first', '首帧图');
     }
     if (pics.length) return write('video_multiref', pics, '', `${pics.length} 张参考图${others.length ? ' + ' + others.join(' ') : ''}`);
@@ -183,6 +186,22 @@
   // ------------------------------------------------------------------ render
   const box = () => document.getElementById('pv-seq-box');
   function segById(id) { return P.segs.find(s => s.id === id); }
+  /** The seam above card i (i > 0): 'fwd' = card i continues card i-1; 'back' = card i-1 is a Before of card i
+   *  (it is made after card i and ends on card i's opening); '' = hard cut. */
+  function seamDir(i) {
+    const s = P.segs[i];
+    if (!(i > 0 && s && P.contEnabled && s.cont.on)) return '';
+    return s.cont.dir === 'back' ? 'back' : 'fwd';
+  }
+  const contFwd = (i) => seamDir(i) === 'fwd';
+  const contBack = (i) => i + 1 < P.segs.length && seamDir(i + 1) === 'back';
+  /** Cards that must be re-made when card i's main version changes (forward successors, Befores in front). */
+  function dependents(i) {
+    const out = [];
+    for (let j = i + 1; j < P.segs.length && seamDir(j) === 'fwd'; j++) out.push(j);
+    for (let j = i - 1; j >= 0 && seamDir(j + 1) === 'back'; j--) out.push(j);
+    return out;
+  }
   function totalSeconds() {
     let t = 0;
     P.segs.forEach((s, i) => { if (s.run || s.lastSig) t += Number(s.seconds) || 0; });
@@ -211,6 +230,7 @@
       <div class="sq-list">${segsHtml}</div>
       <div class="sq-foot">
         <button type="button" class="btn btn-sm btn-blue" onclick="SeqUI.addSeg()">+ 添加一段</button>
+        <button type="button" class="btn btn-sm" onclick="SeqUI.addBefore()" title="在第 1 段前面加一段：新段的结尾接上第 1 段的开头（倒着往前补剧情）">+ 往前加一段</button>
         <span class="sq-hint">生成只跑勾选「运行」的段（参数没变直接用缓存），每段单独出片，不拼接；满意后点「导出整片」把各段的主线版本拼成整片。</span>
       </div>`;
     // long LoRA lists: same in-list search as the main LoRA dropdowns
@@ -266,9 +286,14 @@
     const on = P.contEnabled && s.cont.on;
     if (!P.contEnabled) return `<div class="sq-seam off"><span>✂ 硬切（段间承接总开关已关）</span></div>`;
     if (!on) return `<div class="sq-seam off"><button type="button" class="sq-seam-btn" onclick="SeqUI.cont('${s.id}','on',true)" title="点一下改成承接上一段">✂ 硬切 · 不承接上段</button></div>`;
-    return `<div class="sq-seam">
-      <button type="button" class="sq-seam-btn on" onclick="SeqUI.cont('${s.id}','on',false)" title="点一下改成硬切">⛓ 承接上段</button>
-      <select class="sq-mini" title="接上一段最后几帧（越多越连贯，但新内容越少）" onchange="SeqUI.cont('${s.id}','ctx',+this.value)">${CTX.map(n => `<option value="${n}" ${s.cont.ctx === n ? 'selected' : ''}>${n} 帧 · ${fmtS(n / FPS)}s</option>`).join('')}</select>
+    const back = s.cont.dir === 'back';
+    return `<div class="sq-seam ${back ? 'back' : ''}">
+      <button type="button" class="sq-seam-btn on" onclick="SeqUI.cont('${s.id}','on',false)" title="点一下改成硬切">${back ? '⟲ 倒接' : '⛓ 承接上段'}</button>
+      <select class="sq-mini" title="承接：第 ${i + 1} 段的开头接第 ${i} 段的结尾（第 ${i} 段先出）。倒接：第 ${i} 段的结尾接第 ${i + 1} 段的开头（第 ${i + 1} 段先出，第 ${i} 段倒着往前补）" onchange="SeqUI.cont('${s.id}','dir',this.value)">
+        <option value="fwd" ${back ? '' : 'selected'}>第 ${i + 1} 段接第 ${i} 段 ↓</option>
+        <option value="back" ${back ? 'selected' : ''}>第 ${i} 段倒接第 ${i + 1} 段 ↑</option>
+      </select>
+      <select class="sq-mini" title="${back ? '锁住下一段开头几帧放在上一段结尾' : '接上一段最后几帧'}（越多越连贯，但新内容越少）" onchange="SeqUI.cont('${s.id}','ctx',+this.value)">${CTX.map(n => `<option value="${n}" ${s.cont.ctx === n ? 'selected' : ''}>${n} 帧 · ${fmtS(n / FPS)}s</option>`).join('')}</select>
       <select class="sq-mini" title="引导：承接的帧原样锁住；引导+重绘：承接帧也轻微重画，接缝更自然" onchange="SeqUI.cont('${s.id}','mode',this.value)">
         <option value="guide" ${s.cont.mode === 'guide' ? 'selected' : ''}>原样锁住</option>
         <option value="redraw" ${s.cont.mode === 'redraw' ? 'selected' : ''}>锁住+轻重绘</option>
@@ -356,7 +381,9 @@
 
   function cardHtml(s, i) {
     const n = i + 1;
-    const cont = i > 0 && P.contEnabled && s.cont.on;
+    const cont = contFwd(i);
+    const bwd = contBack(i);
+    const nx = bwd ? P.segs[i + 1] : null;
     const fr = frames(s.seconds);
     const refs = refsOf(s);
     const bad = badTags(s);
@@ -377,7 +404,7 @@
       </div>
       <div class="sq-card-h2">
         <div class="seg sq-types">${TYPES.map(t => `<button type="button" class="seg-item ${s.type === t.v ? 'active' : ''}" title="${t.tip}" onclick="SeqUI.seg('${s.id}','type','${t.v}')">${t.label}</button>`).join('')}</div>
-        <label class="sq-sub" title="H3 帧数按 17k+5 对齐">时长 <input type="number" class="sq-num" min="1" max="30" step="0.5" value="${s.seconds}" onchange="SeqUI.seg('${s.id}','seconds',+this.value)" /> 秒 <span class="mono">→ ${fr} 帧${cont ? ` + 承接 ${s.cont.ctx}` : ''}</span></label>
+        <label class="sq-sub" title="H3 帧数按 17k+5 对齐">时长 <input type="number" class="sq-num" min="1" max="30" step="0.5" value="${s.seconds}" onchange="SeqUI.seg('${s.id}','seconds',+this.value)" /> 秒 <span class="mono">→ ${fr} 帧${cont ? ` + 承接 ${s.cont.ctx}` : ''}${bwd ? ` + 倒接 ${nx.cont.ctx}` : ''}</span></label>
       </div>`;
     if (s.collapsed) {
       return `<div class="sq-card collapsed" data-id="${s.id}" ondragover="SeqUI.dragOver(event)" ondrop="SeqUI.drop(event,'${s.id}')">${head}<div class="sq-sub sq-peek">${H((s.prompt || '（还没写提示词）').slice(0, 90))}</div></div>`;
@@ -385,8 +412,8 @@
     const showFirst = s.type === 'i2v' || s.type === 'fl2v';
     const showLast = s.type === 'fl2v';
     const frameRow = (showFirst || showLast) ? `<div class="sq-frames">
-        ${showFirst ? frameSlot(s, 'first', '首帧', cont ? `开头由上一段最后 ${s.cont.ctx} 帧接上，不用首帧` : '') : ''}
-        ${showLast ? frameSlot(s, 'last', '尾帧') : ''}
+        ${showFirst ? frameSlot(s, 'first', '首帧', cont ? `开头由上一段最后 ${s.cont.ctx} 帧接上，不用首帧` : (bwd ? '倒接段不用首帧（结尾锁着下一段的开头）' : '')) : ''}
+        ${showLast ? frameSlot(s, 'last', '尾帧', bwd ? `结尾由第 ${n + 1} 段开头 ${nx.cont.ctx} 帧接上，不用尾帧` : '') : ''}
       </div>` : '';
     const lockSel = s.audio.mode === 'lock' ? `
         <select class="sq-mini" onchange="SeqUI.audio('${s.id}','src',this.value)">
@@ -424,6 +451,7 @@
           ${lockSel}
         </div>
         ${s.audio.mode === 'lock' && cont ? `<div class="sq-sub">承接段：开头 ${fmtS(s.cont.ctx / FPS)}s 用上一段的尾音，之后接驱动音频（从裁切起点开始）。</div>` : ''}
+        ${s.audio.mode === 'lock' && bwd ? `<div class="sq-sub">倒接段：先放驱动音频（从裁切起点开始），最后 ${fmtS(nx.cont.ctx / FPS)}s 是下一段开头的声音。</div>` : ''}
         <div class="sq-row">
           <span class="sq-lbl">RefMod</span>
           ${(s.refmods || []).map((rm, k) => `<span class="sq-rm">${H(rm.name)} <input type="number" class="sq-num" min="0" max="1" step="0.05" value="${rm.strength}" title="强度" onchange="SeqUI.refmod('${s.id}',${k},'strength',+this.value)" /><button type="button" class="sq-x" onclick="SeqUI.refmod('${s.id}',${k},'del')">×</button></span>`).join('')}
@@ -468,8 +496,8 @@
   }
   /** A continued segment whose main-line version was made from another version of the previous segment. */
   function chainStale(s, i) {
-    const prev = i > 0 ? P.segs[i - 1] : null;
-    if (!prev || !(P.contEnabled && s.cont.on) || !s.out) return false;
+    const prev = contBack(i) ? P.segs[i + 1] : (contFwd(i) ? P.segs[i - 1] : null);
+    if (!prev || !s.out) return false;
     const t = (s.out.takes || []).find(x => x.key === s.out.active);
     return !!(t && t.prev_key && (t.prev_gone || t.prev_key !== prev.out?.active));
   }
@@ -479,14 +507,19 @@
     const j = P.segs.findIndex(x => x.id === t.prev_sid);
     const seg = j >= 0 ? `第 ${j + 1} 段` : '上一段';
     const no = t.prev_no ? `#${t.prev_no}` : '某个版本';
-    if (t.prev_gone) return { short: no + '已删', warn: true, txt: `接自${seg} ${no}（这个版本已删除，开头和上一段对不上了，建议重跑）` };
+    const selfIdx = P.segs.findIndex(x => x.out?.takes?.some(k => k.key === t.key));
+    const verb = j >= 0 && selfIdx >= 0 && j > selfIdx ? '倒接' : '接自';
+    // the seam was changed since (hard cut / other direction): only history now, nothing to warn about
+    const linked = selfIdx < 0 || j < 0 || (j === selfIdx - 1 && contFwd(selfIdx)) || (j === selfIdx + 1 && contBack(selfIdx));
+    if (!linked) return { short: no, warn: false, txt: `当初${verb}${seg} ${no}（现在已经不接它了）` };
+    if (t.prev_gone) return { short: no + '已删', warn: true, txt: `${verb}${seg} ${no}（这个版本已删除，接缝对不上了，建议重跑）` };
     const src = j >= 0 ? P.segs[j] : null;
     const mainKey = src?.out?.active;
     if (mainKey && mainKey !== t.prev_key) {
       const mainNo = (src.out.takes || []).find(x => x.key === mainKey)?.n;
-      return { short: no, warn: true, txt: `接自${seg} ${no}，但${seg}主线现在是 #${mainNo ?? '?'}，要重跑才接得上` };
+      return { short: no, warn: true, txt: `${verb}${seg} ${no}，但${seg}主线现在是 #${mainNo ?? '?'}，要重跑才接得上` };
     }
-    return { short: no, warn: false, txt: `接自${seg} ${no}${mainKey ? '（主线）' : ''}` };
+    return { short: no, warn: false, txt: `${verb}${seg} ${no}${mainKey ? '（主线）' : ''}${verb === '倒接' ? '：本段结尾接它的开头' : ''}` };
   }
   /** Versions (any segment) made by continuing from one of `keys`, recursively: [{seg, i, t}]. */
   function childrenOf(keys) {
@@ -533,7 +566,7 @@
     }).join('');
     const shownT = takes.find(t => t.key === showKey);
     const ln = lineage(shownT);
-    const unknownFrom = !ln && shownT && i > 0 && P.contEnabled && s.cont.on && shownT.prev_key == null;
+    const unknownFrom = !ln && shownT && (contFwd(i) || contBack(i)) && shownT.prev_key == null;
     const kids = shownT ? childrenOf([shownT.key]).filter(c => c.t.prev_key === shownT.key) : [];
     return `<div class="sq-out">
         <video src="${H(src)}" controls preload="metadata"></video>
@@ -562,7 +595,8 @@
     const prev = idx > 0 ? P.segs[idx - 1] : null;
     return JSON.stringify([seg.type, seg.seconds, seg.prompt, seg.neg, seg.usePublic, seg.usePublic ? P.pub.prompt : '',
       seg.first?.path, seg.last?.path, refsOf(seg).map(r => [r.a.path, r.a.size, r.pub ? seg.pubTrim[r.a.id] : [r.a.start, r.a.end]]),
-      seg.audio, seg.refmods, seg.ov, seg.upscaleOff, idx > 0 && P.contEnabled && seg.cont.on ? [seg.cont, prev?.lastSig] : 0]);
+      seg.audio, seg.refmods, seg.ov, seg.upscaleOff, contFwd(idx) ? [seg.cont, prev?.lastSig]
+        : (contBack(idx) ? ['back', P.segs[idx + 1].cont, P.segs[idx + 1].lastSig] : 0)]);
   }
 
   // ------------------------------------------------------------------ trim modal (F2/F5)
@@ -818,15 +852,27 @@
     trim: openTrim,
     addSeg() {
       const last = P.segs[P.segs.length - 1];
-      const s = newSeg(last ? { type: last.type, seconds: last.seconds, cont: Object.assign({}, last.cont), ov: Object.assign({}, last.ov), refmods: JSON.parse(JSON.stringify(last.refmods || [])) } : {});
+      const s = newSeg(last ? { type: last.type, seconds: last.seconds, cont: Object.assign({}, last.cont, { dir: 'fwd' }), ov: Object.assign({}, last.ov), refmods: JSON.parse(JSON.stringify(last.refmods || [])) } : {});
       if (last) last.collapsed = true;
       P.segs.push(s); save(); render();
+      setTimeout(() => document.querySelector(`.sq-ta[data-seg="${s.id}"]`)?.focus(), 30);
+    },
+    /** +Before: a new card in front of the film; the old first card gets an 倒接 seam (its opening ends the new one). */
+    addBefore() {
+      const first = P.segs[0];
+      if (!first) return api.addSeg();
+      if (!P.contEnabled) P.contEnabled = true;
+      const s = newSeg({ type: 't2v', seconds: first.seconds, ov: Object.assign({}, first.ov), refmods: JSON.parse(JSON.stringify(first.refmods || [])) });
+      first.cont = Object.assign({ ctx: 22, mode: 'guide', redraw: 0.1 }, first.cont, { on: true, dir: 'back' });
+      P.segs.unshift(s); save(); render();
+      toast('已在最前面加了一段：它的结尾会接上原来第 1 段的开头（原来的段编号都往后挪一位，已出的片不受影响）');
       setTimeout(() => document.querySelector(`.sq-ta[data-seg="${s.id}"]`)?.focus(), 30);
     },
     dup(id) {
       const i = P.segs.findIndex(s => s.id === id); if (i < 0) return;
       const c = JSON.parse(JSON.stringify(P.segs[i]));
       c.id = uid(); c.out = null; c.lastSig = ''; c.assets.forEach(a => { a.id = uid(); }); c.tagMap = {}; c.pubTrim = {};
+      if (c.cont) c.cont.dir = 'fwd';
       P.segs.splice(i + 1, 0, newSeg(c)); save(); render();
     },
     del(id) {
@@ -864,7 +910,7 @@
       // segments continuing from this one were made from the old version: tick them so the next run re-renders them
       const i = P.segs.indexOf(s);
       const redo = [];
-      for (let j = i + 1; j < P.segs.length && P.contEnabled && P.segs[j].cont.on; j++) { P.segs[j].run = true; redo.push(j + 1); }
+      dependents(i).forEach(j => { P.segs[j].run = true; redo.push(j + 1); });
       save(); render(); refreshStatus();
       toast(`第 ${i + 1} 段主线换成 #${t?.n || ''}` + (redo.length ? `；承接它的第 ${redo.join('、')} 段已勾上运行，点生成会重跑并重新拼接` : '；点生成会重新拼接成片'));
     },
@@ -893,7 +939,7 @@
         const sg = segById(sid); if (!sg) return;
         const nt = (sg.out?.takes || []).find(x => x.key === sg.out.active);
         if (nt?.ui_snap) { SNAP_KEYS.forEach(k => { if (k in nt.ui_snap && nt.ui_snap[k] !== null) sg[k] = JSON.parse(JSON.stringify(nt.ui_snap[k])); }); sg.lastSig = sigOf(sg); }
-        for (let j = P.segs.indexOf(sg) + 1; j < P.segs.length && P.contEnabled && P.segs[j].cont.on; j++) { P.segs[j].run = true; redo.add(j + 1); }
+        dependents(P.segs.indexOf(sg)).forEach(j => { P.segs[j].run = true; redo.add(j + 1); });
       });
       save(); render();
       const n = (res.deleted || []).length, o = (res.outputs || []).length;
@@ -1050,16 +1096,20 @@
         if (!s.run) return;
         const n = i + 1;
         if (!(s.prompt || '').trim() && !(s.usePublic && P.pub.prompt.trim())) msgs.push(`第 ${n} 段还没写提示词`);
-        const cont = i > 0 && P.contEnabled && s.cont.on;
+        const cont = contFwd(i) || contBack(i);
         if (s.type === 'i2v' && !cont && !s.first) msgs.push(`第 ${n} 段是「首帧」但没传首帧图`);
         if (s.type === 'fl2v' && !s.last && !(s.first && !cont)) msgs.push(`第 ${n} 段是「首尾帧」但首帧、尾帧都没有`);
         if (s.type === 'r2v' && !refsOf(s).length && !(s.refmods || []).length) msgs.push(`第 ${n} 段是「多参考」但没有素材`);
         if (s.audio.mode === 'lock' && !s.audio.src) msgs.push(`第 ${n} 段选了锁定音频驱动，但没选音频`);
         const bad = badTags(s);
         if (bad.length) msgs.push(`第 ${n} 段提示词里 ${bad.join('、')} 没有对应素材`);
-        if (cont) {
+        if (contFwd(i)) {
           const prev = P.segs[i - 1];
           if (!prev.run && !prev.out) msgs.push(`第 ${n} 段要承接第 ${i} 段，但第 ${i} 段没勾运行也没有成片`);
+        }
+        if (contBack(i)) {
+          const nx = P.segs[i + 1];
+          if (!nx.run && !nx.out) msgs.push(`第 ${n} 段要倒接第 ${n + 1} 段，但第 ${n + 1} 段没勾运行也没有成片`);
         }
       });
       return msgs;
@@ -1070,7 +1120,9 @@
       chainPublicTrims();
       const film = exportMode;
       const segs = P.segs.map((s, i) => {
-        const cont = i > 0 && P.contEnabled && s.cont.on;
+        const cont = contFwd(i);
+        const bwd = contBack(i);
+        const nc = bwd ? P.segs[i + 1].cont : null;
         const refs = refsOf(s).map(r => {
           const t = r.pub ? (s.pubTrim[r.a.id] || {}) : { start: r.a.start, end: r.a.end };
           return { kind: r.a.kind, path: r.a.path, size: r.a.kind === 'image' ? (r.a.size || 'match') : undefined, start: t.start, end: t.end };
@@ -1097,6 +1149,7 @@
           refmods: (s.refmods || []).map(r => ({ name: r.name, strength: r.strength, copies: 1 })),
           overrides: ov, upscale: s.upscaleOff ? 'off' : 'inherit',
           reroll: !film && !!(s.reroll && s.run), ui_snap: forSubmit && !film ? snapOf(s) : undefined,
+          ...(bwd ? { continue_next: true, ctx_next: nc.ctx, redraw_next: nc.mode === 'redraw' ? Number(nc.redraw) || 0.1 : 0 } : {}),
         };
       });
       if (forSubmit && !film) { P.segs.forEach(s => { if (s.run) { s.lastSig = sigOf(s); s.reroll = false; } }); save(); }
@@ -1132,6 +1185,9 @@
               seg.assets.push(a); seg.audio = { mode: 'lock', src: a.id, start: a.start };
             } else seg.audio = { mode: sg.audio?.mode || 'generate', src: '', start: 0 };
             return seg;
+          });
+          p.seq.segments.forEach((sg, i) => {
+            if (sg.continue_next && P.segs[i + 1]) P.segs[i + 1].cont = { on: true, dir: 'back', ctx: sg.ctx_next || 22, mode: sg.redraw_next > 0 ? 'redraw' : 'guide', redraw: sg.redraw_next || 0.1 };
           });
           P.projectId = p.seq.project_id || P.projectId;
         } else if (sub === 'shots' && Array.isArray(p.shots) && p.shots.length) {

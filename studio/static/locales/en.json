@@ -5299,5 +5299,17 @@
   "没有返回有效的": "returned no valid",
   "等这次跑完再删版本": "wait for this run to finish before deleting a version",
   "正在出片，等这次跑完再删版本": "Rendering; wait for this run to finish before deleting a version",
-  "这个版本已经不在了": "This version no longer exists"
+  "这个版本已经不在了": "This version no longer exists",
+  "下一段只有": "The next segment has only",
+  "不够倒接": "too few to lead into",
+  "段设了倒接第": "is set to lead into segment",
+  "段又承接第": "also continues segment",
+  "互相等对方": "each waits for the other",
+  "没法出片": "so nothing can be rendered",
+  "段要倒接第": "should lead into segment",
+  "段没有成片": "has no render",
+  "请先跑第": "Render segment",
+  "或关掉倒接": "first, or turn off the lead-in",
+  "倒接第": "leads into segment",
+  "段开头": "opening of segment"
 }

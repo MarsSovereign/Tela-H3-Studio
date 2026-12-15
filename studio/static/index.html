@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
 <link rel="alternate icon" href="/favicon.ico" />
-<title>Tela Studio v0.5.0</title>
+<title>Tela Studio v0.5.1</title>
 <script data-theme-init>
 (() => {
   try {
@@ -15,15 +15,68 @@
   } catch {}
 })();
 </script>
-<link rel="stylesheet" href="/static/css/base-layout.css" />
-<link rel="stylesheet" href="/static/css/components.css" />
-<link rel="stylesheet" href="/static/css/modals-workspaces.css" />
-<link rel="stylesheet" href="/static/i18n.css" />
-<link rel="stylesheet" href="/static/mars-local.css" /><!-- Local -->
-<link rel="stylesheet" href="/static/segments.css" /><!-- Local: 多段 -->
-<script src="/static/i18n.js"></script>
-<script src="/static/mars-local.js"></script><!-- Local -->
-<script src="/static/segments.js"></script><!-- Local: 多段 -->
+<link rel="stylesheet" href="/static/css/base-layout.css?v=0.5.1" />
+<link rel="stylesheet" href="/static/css/components.css?v=0.5.1" />
+<link rel="stylesheet" href="/static/css/modals-workspaces.css?v=0.5.1" />
+<link rel="stylesheet" href="/static/i18n.css?v=0.5.1" />
+<link rel="stylesheet" href="/static/mars-local.css?v=0.5.1" /><!-- Local -->
+<link rel="stylesheet" href="/static/segments.css?v=0.5.1" /><!-- Local: 多段 -->
+<script data-compat-init>
+(() => {
+  if (typeof Object.hasOwn !== 'function') {
+    Object.defineProperty(Object, 'hasOwn', {
+      value: function (obj, prop) {
+        if (obj === null || obj === undefined) throw new TypeError('Cannot convert undefined or null to object');
+        return Object.prototype.hasOwnProperty.call(Object(obj), prop);
+      },
+      configurable: true,
+      writable: true,
+    });
+  }
+  if (typeof Array.prototype.at !== 'function') {
+    Object.defineProperty(Array.prototype, 'at', {
+      value: function (n) {
+        const len = this.length >>> 0;
+        let k = Math.trunc(Number(n) || 0);
+        if (k < 0) k += len;
+        return k < 0 || k >= len ? undefined : this[k];
+      },
+      configurable: true,
+      writable: true,
+    });
+  }
+  if (typeof String.prototype.replaceAll !== 'function') {
+    Object.defineProperty(String.prototype, 'replaceAll', {
+      value: function (search, replacement) {
+        const str = String(this);
+        if (search instanceof RegExp) {
+          if (!search.global) throw new TypeError('String.prototype.replaceAll called with a non-global RegExp argument');
+          return str.replace(search, replacement);
+        }
+        const key = String(search);
+        if (!key) {
+          return typeof replacement === 'function' ? str : str.split('').join(String(replacement));
+        }
+        return str.split(key).join(typeof replacement === 'function' ? replacement : String(replacement));
+      },
+      configurable: true,
+      writable: true,
+    });
+  }
+  if (typeof window !== 'undefined' && typeof setTimeout === 'function') {
+    window._studioBootWatchdog = setTimeout(() => {
+      if (window._studioBootStarted || typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+      const dot = document.getElementById('topDot');
+      if (dot) dot.className = 'dot err';
+      const gpu = document.getElementById('topGpuTxt');
+      if (gpu) gpu.textContent = '前端脚本未就绪，请按 Ctrl+F5 强制刷新或使用 Edge / Chrome 浏览器';
+    }, 8000);
+  }
+})();
+</script>
+<script src="/static/i18n.js?v=0.5.1"></script>
+<script src="/static/mars-local.js?v=0.5.1"></script><!-- Local -->
+<script src="/static/segments.js?v=0.5.1"></script><!-- Local: 多段 -->
 </head>
 <body>
 
@@ -31,7 +84,7 @@
 <header class="topbar">
   <div class="top-l">
     <div class="logo">T</div>
-    <span class="brand">Tela Studio <button type="button" class="ver-tag mono" id="verTag" title="检查版本更新与最佳兼容 Tela 引擎" onclick="openModal('updateModal')">v0.5.0</button></span>
+    <span class="brand">Tela Studio <button type="button" class="ver-tag mono" id="verTag" title="检查版本更新与最佳兼容 Tela 引擎" onclick="openModal('updateModal')">v0.5.1</button></span>
     <button type="button" class="upd-pill hidden" id="topUpdPill" title="查看新版本更新详情" onclick="openModal('updateModal')"></button>
     <div class="language-switch" role="group" aria-label="Language / 语言" data-i18n-skip>
       <button type="button" data-language="zh-CN" lang="zh-CN" title="简体中文" aria-pressed="true" onclick="I18n.setLanguage('zh-CN')">简体</button>
@@ -71,6 +124,10 @@
     </button>
   </div>
 </header>
+<div class="auto-shutdown-banner hidden" id="autoShutdownBanner" role="status">
+  <span id="autoShutdownBannerTxt">⚠️ 队列任务已完成，系统将在 180 秒后自动关机</span>
+  <button type="button" class="btn btn-sm" onclick="cancelAutoShutdown()">立即取消关机</button>
+</div>
 <aside class="hw-dock" id="hwDock" aria-label="硬件监控">
   <button type="button" class="hw-dock-toggle" id="hwDockToggle" onclick="toggleHwDock()" title="折叠硬件监控" aria-expanded="true">
     <span class="hw-dock-arrow" id="hwDockArrow" data-i18n-skip>›</span>
@@ -164,8 +221,8 @@
             <div class="sub">MP4 / MOV</div>
           </div>
         </div>
-        <div id="bSwapExtraWrap" class="hidden" style="margin-top:9px;">
-          <div class="lbl" style="margin-bottom:5px;"><span>追加关键帧 / 参考图（多帧锚定时用）</span><button class="btn btn-sm" onclick="pickFile('swapExtra')">+ 追加参考图</button></div>
+        <div id="bSwapExtraWrap" class="swap-extra-drop" style="margin-top:9px;">
+          <div class="lbl" style="margin-bottom:5px;"><span>追加参考图 / 关键帧（可选 &lt;Picture 2..7&gt;，支持拖拽多图）</span><button class="btn btn-sm" onclick="pickFile('swapExtra')">+ 追加参考图</button></div>
           <div class="ref-list" id="bSwapExtraList"></div>
         </div>
         <div style="margin-top:9px;">
@@ -213,6 +270,18 @@
           <label style="font-size:12px;color:var(--ink-2);display:flex;align-items:center;gap:6px;cursor:pointer;">
             <input type="checkbox" id="bSwapTurn" onchange="syncSwapField('turn', this.checked)" /> 角色参考图是三视图 / 多角度设定图
           </label>
+          <div id="bSwapAiBox">
+            <details class="fold swap-ai-inputs-fold">
+              <summary><span>写词输入项管理</span><span class="sub" id="bSwapAiInputsCount"></span></summary>
+              <div class="swap-ai-inputs-box stack" style="gap:7px;margin-top:8px;">
+                <div class="swap-ai-chip-row" id="bSwapAiInputsSummary"></div>
+                <div>
+                  <div class="lbl" style="margin-bottom:4px;">场景/镜头补充说明（可选，供 AI 写词参考）</div>
+                  <input type="text" id="bSwapSceneNote" placeholder="例如：低机位跟拍、霓虹雨夜反光、保持背景火光不动" oninput="syncSwapField('sceneNote', this.value)" />
+                </div>
+              </div>
+            </details>
+          </div>
         </div>
         <div id="bSwapEditFields" class="hidden">
           <div class="lbl"><span>描述要修改的内容（如移除物体、换景、局部修改）</span><div style="display:flex;gap:5px;align-items:center;"><button type="button" class="btn btn-sm prompt-exp-btn" onclick="openPromptExpand('bSwapEditPrompt','编辑指令（可放大编写）',{noCut:true})">⤢ 放大</button><button type="button" class="btn btn-sm btn-blue" onclick="aiPolishSwap(this)">AI 写词 / 扩写</button></div></div>
@@ -248,6 +317,7 @@
           <div>
             <div class="lbl">清晰度档位 <span class="sub mono" id="bSwapPxLbl">0.98MP</span></div>
             <select id="bSwapMp" onchange="syncSwapField('mp', this.value)">
+              <option value="0.1">0.1 MP (极速试片)</option>
               <option value="0.38">0.38 MP (Viggle 480p)</option>
               <option value="0.4">0.4 MP (极速)</option>
               <option value="0.5">0.5 MP (流畅)</option>
@@ -477,6 +547,7 @@
           <div>
             <div class="lbl">官方分辨率档位</div>
             <select id="bVidMp" onchange="syncVidField('mp', this.value)">
+              <option value="0.1">0.1 MP (极速试片)</option>
               <option value="0.4">0.4 MP (流畅快速)</option>
               <option value="0.5">0.5 MP (长视频推荐)</option>
               <option value="0.7">0.7 MP (均衡)</option>
@@ -1150,6 +1221,7 @@
             <div>
               <div class="lbl" data-i18n-key="proVideo.resolution">官方像素档位</div>
               <select id="pVidMp" onchange="syncVidField('mp', this.value)">
+                <option value="0.1">0.1 MP (极速试片)</option>
                 <option value="0.4">0.4 MP</option>
                 <option value="0.5">0.5 MP</option>
                 <option value="0.7">0.7 MP</option>
@@ -1660,8 +1732,8 @@
               <div style="font-size:12.5px;font-weight:600;">原动作视频 &lt;Video 1&gt;</div>
             </div>
           </div>
-          <div>
-            <div class="lbl"><span id="psExtraLabel">追加服装 / 道具 / 关键帧参考图（可选 &lt;Picture 2..7&gt;）</span> <button class="btn btn-sm" onclick="pickFile('swapExtra')">+ 追加图</button></div>
+          <div id="pSwapExtraWrap" class="swap-extra-drop">
+            <div class="lbl"><span id="psExtraLabel">追加服装 / 道具 / 关键帧参考图（可选 &lt;Picture 2..7&gt;，支持拖拽多图）</span> <button class="btn btn-sm" onclick="pickFile('swapExtra')">+ 追加图</button></div>
             <div class="ref-list" id="pSwapExtraList"></div>
           </div>
           <div>
@@ -1736,6 +1808,18 @@
                 </select>
               </div>
             </div>
+            <div id="pSwapAiBox">
+              <details class="fold swap-ai-inputs-fold">
+                <summary><span>写词输入项管理</span><span class="sub" id="pSwapAiInputsCount"></span></summary>
+                <div class="swap-ai-inputs-box stack" style="gap:7px;margin-top:8px;">
+                  <div class="swap-ai-chip-row" id="pSwapAiInputsSummary"></div>
+                  <div>
+                    <div class="lbl" style="margin-bottom:4px;">场景/镜头补充说明（可选，供 AI 写词参考）</div>
+                    <input type="text" id="pSwapSceneNote" placeholder="例如：低机位跟拍、霓虹雨夜反光、保持背景火光不动" oninput="syncSwapField('sceneNote', this.value)" />
+                  </div>
+                </div>
+              </details>
+            </div>
           </div>
           <div>
             <div class="lbl" style="flex-wrap:wrap;gap:6px 10px;align-items:center;">
@@ -1781,6 +1865,7 @@
             <div>
               <div class="lbl">官方像素档位</div>
               <select id="pSwapMp" onchange="syncSwapField('mp', this.value)">
+                <option value="0.1">0.1 MP (极速试片)</option>
                 <option value="0.38">0.38 MP (Viggle 480p)</option>
                 <option value="0.4">0.4 MP</option>
                 <option value="0.5">0.5 MP</option>
@@ -2631,6 +2716,10 @@
           <button class="btn btn-sm" onclick="syncResetSwap()">归零对齐</button>
         </div>
       </div>
+      <details class="fold stage-params-fold hidden" id="stParamsFold-swap">
+        <summary><span>生成参数</span><span class="sub mono" id="stParamsBrief-swap"></span></summary>
+        <div id="stParamsBody-swap"></div>
+      </details>
     </div>
 
     <!-- STAGE B: VIDEO CINEMA -->
@@ -2655,6 +2744,10 @@
       <div id="stVidMedia" class="stage-media-wrap hidden">
         <video id="vidMainOut" controls playsinline></video>
       </div>
+      <details class="fold stage-params-fold hidden" id="stParamsFold-video">
+        <summary><span>生成参数</span><span class="sub mono" id="stParamsBrief-video"></span></summary>
+        <div id="stParamsBody-video"></div>
+      </details>
     </div>
 
     <!-- STAGE C: PHOTO LIGHTBOX + CROSS-WORKFLOW HANDOFF -->
@@ -2680,6 +2773,10 @@
       <div id="stImgMedia" class="stage-media-wrap hidden" style="background:var(--soft);padding:12px;">
         <img id="imgMainOut" style="cursor:zoom-in;border-radius:8px;" onclick="window.open(this.src,'_blank')" />
       </div>
+      <details class="fold stage-params-fold hidden" id="stParamsFold-image">
+        <summary><span>生成参数</span><span class="sub mono" id="stParamsBrief-image"></span></summary>
+        <div id="stParamsBody-image"></div>
+      </details>
     </div>
 
     <!-- STAGE D: NATIVE UPSCALER OUTPUT -->
@@ -2704,6 +2801,10 @@
         <img id="imgUpOut" class="hidden" style="cursor:zoom-in;border-radius:8px;" onclick="window.open(this.src,'_blank')" />
         <video id="vidUpOut" class="hidden" controls playsinline></video>
       </div>
+      <details class="fold stage-params-fold hidden" id="stParamsFold-upscale">
+        <summary><span>生成参数</span><span class="sub mono" id="stParamsBrief-upscale"></span></summary>
+        <div id="stParamsBody-upscale"></div>
+      </details>
     </div>
 
     <!-- Recent Gallery -->
@@ -2711,6 +2812,7 @@
       <div class="lbl" style="margin-bottom:7px;">
         <span id="galTitle">最近作品（点击回看 / 复用参数）</span>
         <div style="display:flex;gap:5px;align-items:center;">
+          <button type="button" class="btn btn-sm gal-filter-btn" id="galStarFilterBtn" style="padding:2px 8px;" onclick="toggleGalleryStarFilter()">★ 仅看收藏</button>
           <button type="button" class="btn btn-sm" style="padding:2px 8px;" onclick="openLastTaskLog()">运行日志</button>
           <button type="button" class="btn btn-sm" style="padding:2px 8px;" onclick="openOutputFolder()">打开输出目录</button>
         </div>
@@ -3238,6 +3340,25 @@
           <button type="button" class="btn btn-sm" onclick="refreshQueueAndHistory()">刷新</button>
         </div>
       </div>
+      <div class="td-notify-bar" id="tdNotifyShutdownBar">
+        <div class="td-notify-grp">
+          <label class="td-notify-check"><input type="checkbox" id="chkQueueNotifySound" checked onchange="toggleQueueNotifyPref('sound', this.checked)" /> 🔔 完成提示音</label>
+          <label class="td-notify-check"><input type="checkbox" id="chkQueueNotifyDesktop" onchange="toggleQueueNotifyPref('desktop', this.checked)" /> 💬 桌面通知</label>
+          <button type="button" class="btn btn-sm" style="padding:2px 8px;" onclick="testCompletionNotify()">测试提醒</button>
+        </div>
+        <div class="td-notify-grp">
+          <label class="td-notify-check"><input type="checkbox" id="chkAutoShutdown" onchange="toggleAutoShutdown(this.checked)" /> ⏻ 完成后自动关机</label>
+          <select id="selAutoShutdownDelay" class="td-shutdown-sel" onchange="changeAutoShutdownDelay(this.value)">
+            <option value="60">1 分钟</option>
+            <option value="180" selected>3 分钟</option>
+            <option value="300">5 分钟</option>
+            <option value="600">10 分钟</option>
+            <option value="1800">30 分钟</option>
+            <option value="3600">60 分钟</option>
+          </select>
+          <span class="sub mono" id="tdAutoShutdownHint"></span>
+        </div>
+      </div>
       <div id="tdQueueList" style="display:flex;flex-direction:column;gap:8px;"></div>
     </div>
 
@@ -3639,6 +3760,6 @@
   }
 }
 </script>
-<script type="module" src="/static/js/main.js"></script>
+<script type="module" src="/static/js/main.js?v=0.5.1"></script>
 </body>
 </html>

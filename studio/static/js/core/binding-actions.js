@@ -483,6 +483,48 @@ export function toggleTheme() {
   setTheme(curEffective === 'dark' ? 'light' : 'dark');
 }
 
+export function buildThumbUrl(url, ver = '', w = 360) {
+  const u = String(url || '').trim();
+  if (!u) return '';
+  if (u.startsWith('data:') || u.startsWith('blob:') || u.startsWith('/api/thumb')) return u;
+  const width = Math.max(64, Math.min(1280, Number(w) || 360));
+  let qs = `/api/thumb?src=${encodeURIComponent(u)}&w=${width}`;
+  if (ver !== '' && ver !== undefined && ver !== null) {
+    qs += `&v=${encodeURIComponent(String(ver))}`;
+  }
+  return qs;
+}
+
+export function onThumbImgError(imgEl) {
+  if (!imgEl) return;
+  try { imgEl.onerror = null; } catch {}
+  const fb = imgEl.getAttribute?.('data-fallback-src') || imgEl.dataset?.fallbackSrc || '';
+  if (fb && !imgEl.dataset?.thumbFallbackUsed) {
+    if (imgEl.dataset) imgEl.dataset.thumbFallbackUsed = '1';
+    if (imgEl.getAttribute?.('src') !== fb && imgEl.src !== fb) {
+      imgEl.src = fb;
+    }
+  }
+}
+
+export function releaseVideoEl(v) {
+  if (!v) return;
+  if (typeof document !== 'undefined' && document.pictureInPictureElement === v) return;
+  try { v.pause?.(); } catch {}
+  try {
+    if (v.hasAttribute?.('src') || v.src) {
+      v.removeAttribute?.('src');
+      if (v.src) v.src = '';
+      v.load?.();
+    }
+  } catch {}
+}
+
+export function releaseVideosIn(root) {
+  if (!root || typeof root.querySelectorAll !== 'function') return;
+  root.querySelectorAll('video').forEach(releaseVideoEl);
+}
+
 registerActions({
   BindingEngine,
   ActionRouter,
@@ -517,4 +559,8 @@ registerActions({
   setTheme,
   applyTheme,
   toggleTheme,
+  buildThumbUrl,
+  onThumbImgError,
+  releaseVideoEl,
+  releaseVideosIn,
 });

@@ -24,6 +24,28 @@ from studio.catalog.headers import (
     is_h3_related_filename,
 )
 
+_STRUCTURED_MODEL_SUBDIRS: tuple[str, ...] = (
+    "diffusion_models", "text_encoders", "vae", "loras",
+    "unet", "checkpoints", "upscale_models", "latent_upscale_models", "controlnet",
+)
+_FLAT_ELIGIBLE_CATEGORIES: frozenset[str] = frozenset({
+    "diffusion_models", "unet", "checkpoints", "text_encoders", "vae", "loras", "upscale_models",
+})
+
+
+def _is_flat_model_root(root: Path) -> bool:
+    """Returns True when *root* is an existing flat directory without ComfyUI category subfolders."""
+    if not root.is_dir():
+        return False
+    return not any((root / d).is_dir() for d in _STRUCTURED_MODEL_SUBDIRS)
+
+
+def _cat_base(root: Path, category: str) -> Path:
+    """Maps eligible model categories directly to *root* for flat directories, else ``root / category``."""
+    if category in _FLAT_ELIGIBLE_CATEGORIES and _is_flat_model_root(root):
+        return root
+    return root / category
+
 
 def flatten_subfolders_with_hardlinks(models_dir: Path) -> list[str]:
     """Safely maps ONLY MiniMax-H3 .safetensors inside nested subfolders to category root via 0-byte hardlinks.
@@ -113,18 +135,6 @@ def resolve_model_cli_spec(name_or_rel: str, records: list[dict[str, Any]]) -> s
     return raw
 
 
-_CATEGORIES = ("diffusion_models", "text_encoders", "vae", "loras")
-
-
-def _cat_base(root: Path, category: str) -> Path:
-    """Local: extra folders may be a plain folder of .safetensors with no diffusion_models/loras/... inside."""
-    # Only the classic categories flatten; dials/model_patches/refmods/... keep their own folder.
-    # unet/ and checkpoints/ also mean "a real models tree", not a flat folder.
-    if category in _CATEGORIES and not any((root / c).is_dir() for c in _CATEGORIES + ("unet", "checkpoints")):
-        return root
-    return root / category
-
-
 def scan_models_directory(
     models_dir: Path | None,
     gpu_cc: int = 0,
@@ -180,13 +190,24 @@ def scan_models_directory(
         return result
 
     # 1. Inspect catalog entries across primary + fallback roots (top-level first, then subfolders read-only)
-    cat_files_cache: dict[tuple[str, str], list[Path]] = {}
+    cat_files_cache: dict[str, list[Path]] = {}
+    flat_root_cache: dict[str, bool] = {}
+
+    def _is_flat_cached(root: Path) -> bool:
+        rk = os.path.normcase(str(root))
+        if rk not in flat_root_cache:
+            flat_root_cache[rk] = _is_flat_model_root(root)
+        return flat_root_cache[rk]
 
     def _root_cat_files(root: Path, category: str) -> list[Path]:
-        ck = (os.path.normcase(str(root)), category)
+        base_dir = _cat_base(root, category)
+        ck = os.path.normcase(str(base_dir))
         if ck not in cat_files_cache:
-            cat_files_cache[ck] = _iter_category_safetensors(_cat_base(root, category))  # Local: flat extra folders
+            cat_files_cache[ck] = _iter_category_safetensors(base_dir)
         return cat_files_cache[ck]
+
+    flat_claimed_non_dit: set[str] = set()
+    flat_claimed_non_lora: set[str] = set()
 
     for item in MODEL_CATALOG:
         candidates = [item["filename"]] + list(item.get("alt_filenames", []))
@@ -200,8 +221,13 @@ def scan_models_directory(
             else (("diffusion_models", "unet", "checkpoints") if item["category"] == "diffusion_models" else (item["category"],))
         )
         for root, is_fb in search_roots:
+            seen_cat_dirs: set[str] = set()
             for folder in cat_folders:
-                cat_dir = root / folder
+                cat_dir = _cat_base(root, folder)
+                cat_norm = os.path.normcase(str(cat_dir))
+                if cat_norm in seen_cat_dirs:
+                    continue
+                seen_cat_dirs.add(cat_norm)
                 direct_cands = [cat_dir / c for c in candidates if (cat_dir / c).is_file()]
                 nested_cands = [p for p in _root_cat_files(root, folder) if p.name.lower() in cand_set and p not in direct_cands]
                 for p in direct_cands + nested_cands:
@@ -242,6 +268,15 @@ def scan_models_directory(
                     matched = p.name
                     matched_abs = str(p)
                     matched_fb = is_fb
+                    if _is_flat_cached(root):
+                        try:
+                            matched_res = str(p.resolve()).lower()
+                        except OSError:
+                            matched_res = str(p).lower()
+                        if item["category"] != "diffusion_models":
+                            flat_claimed_non_dit.add(matched_res)
+                        if item["category"] != "loras":
+                            flat_claimed_non_lora.add(matched_res)
                     break
                 if matched:
                     break
@@ -259,16 +294,26 @@ def scan_models_directory(
     seen_dit_keys: set[str] = set()
     seen_dit_paths: set[str] = set()
     for root, is_fb in search_roots:
-        for folder_sub in ("diffusion_models", "unet", "checkpoints"):
-            dit_dir = _cat_base(root, folder_sub)  # Local: flat extra folders
+        is_flat = _is_flat_cached(root)
+        dit_folders = ("diffusion_models",) if is_flat else ("diffusion_models", "unet", "checkpoints")
+        for folder_sub in dit_folders:
+            dit_dir = _cat_base(root, folder_sub)
             for p in _root_cat_files(root, folder_sub):
                 try:
                     resolved_key = str(p.resolve()).lower()
                 except OSError:
                     resolved_key = str(p).lower()
-                if resolved_key in seen_dit_paths or p.stat().st_size < 10 * 1024 * 1024:
+                st_size = p.stat().st_size
+                if resolved_key in seen_dit_paths or st_size < 10 * 1024 * 1024:
                     continue
                 key_name = p.name.lower()
+                if is_flat:
+                    if resolved_key in flat_claimed_non_dit:
+                        continue
+                    if "qwen3" in key_name or "vae" in key_name or "bigvgan" in key_name or "lora" in key_name or "lokr" in key_name:
+                        continue
+                    if inspect_upscaler_header(p).get("is_upscaler") or inspect_upscaler_vae_header(p).get("family"):
+                        continue
                 rel_sub = p.name if p.parent == dit_dir else str(p.relative_to(dit_dir)).replace("\\", "/")
                 if folder_sub == "diffusion_models":
                     if key_name in seen_dit:
@@ -282,6 +327,9 @@ def scan_models_directory(
                 h = inspect_safetensors_header(p, gpu_cc=gpu_cc, allow_unpruned_adaln=unpruned_ok)
                 if not h.get("is_h3_family", False):
                     continue
+                if is_flat and not h.get("is_tela_compatible", False) and st_size <= 8 * 1024**3:
+                    if inspect_h3_lora_header(p).get("valid_tela_lora"):
+                        continue
                 if "viggle" in key_name or "remake" in key_name:
                     role = "remake_edit" if "edit" in key_name else "remake_swap"
                 elif "ref2va" in key_name or "singularity" in key_name or "omniref" in key_name or "fasth3" in key_name:
@@ -331,14 +379,30 @@ def scan_models_directory(
     # 3. Scan loras/ recursively across nested subfolders without writing hardlinks into ComfyUI loras/ root
     seen_loras: set[str] = set()
     for root, is_fb in search_roots:
-        lora_dir = _cat_base(root, "loras")  # Local
+        is_flat = _is_flat_cached(root)
+        lora_dir = _cat_base(root, "loras")
         for p in _root_cat_files(root, "loras"):
-            rel_name = str(p.relative_to(lora_dir)).replace("\\", "/")
+            rel_name = p.name if p.parent == lora_dir else str(p.relative_to(lora_dir)).replace("\\", "/")
             dedupe_key = rel_name.lower() if p.name.lower() == "diffusion_pytorch_model.safetensors" else p.name.lower()
-            size = p.stat().st_size
-            # Local: a plain extra folder mixes DiTs in with LoRAs; no LoRA is that big
-            if dedupe_key in seen_loras or size <= 1024 * 1024 or (is_fb and size > 8 * 1024**3):
+            st_size = p.stat().st_size
+            if dedupe_key in seen_loras or st_size <= 1024 * 1024:
                 continue
+            if is_flat:
+                if st_size > 8 * 1024**3:
+                    continue
+                try:
+                    resolved_key = str(p.resolve()).lower()
+                except OSError:
+                    resolved_key = str(p).lower()
+                key_low = p.name.lower()
+                if (
+                    resolved_key in seen_dit_paths
+                    or resolved_key in flat_claimed_non_lora
+                    or "qwen3" in key_low
+                    or "vae" in key_low
+                    or "bigvgan" in key_low
+                ):
+                    continue
             lh = inspect_h3_lora_header(p)
             if lh["valid_tela_lora"]:
                 seen_loras.add(dedupe_key)
@@ -391,7 +455,7 @@ def scan_models_directory(
         )
     )
     for root, is_fb in search_roots:
-        te_dir = _cat_base(root, "text_encoders")  # Local
+        te_dir = _cat_base(root, "text_encoders")
         for p in _root_cat_files(root, "text_encoders"):
             te_key = p.name.lower()
             if te_key in seen_te or p.stat().st_size < 100 * 1024 * 1024:
@@ -426,7 +490,7 @@ def scan_models_directory(
     # 5. Scan 2D Image VAEs & optional Audio/Video VAE abs paths
     seen_vaes: set[str] = set()
     for root, is_fb in search_roots:
-        vae_dir = _cat_base(root, "vae")  # Local
+        vae_dir = _cat_base(root, "vae")
         for fname, label in (
             ("ostris_h3_image_vae_fp16.safetensors", "Ostris 2D Image VAE (推荐去网格)"),
             ("minimax_h3_image_vae_fp16.safetensors", "官方 MiniMax H3 Image 2D VAE"),
@@ -451,8 +515,9 @@ def scan_models_directory(
     # 5b. Scan RelayVSR & SeedVR2 upscaler checkpoints (diffusion_models/ and upscale_models/) and upscaler VAEs (vae/)
     seen_upscalers: set[str] = set()
     for root, is_fb in search_roots:
-        for folder in ("diffusion_models", "upscale_models"):
-            cat_dir = root / folder
+        up_folders = ("upscale_models",) if _is_flat_cached(root) else ("diffusion_models", "upscale_models")
+        for folder in up_folders:
+            cat_dir = _cat_base(root, folder)
             for p in _root_cat_files(root, folder):
                 ukey = p.name.lower()
                 if ukey in seen_upscalers or p.stat().st_size < 10 * 1024 * 1024:
@@ -491,7 +556,7 @@ def scan_models_directory(
 
     seen_up_vaes: set[str] = set()
     for root, is_fb in search_roots:
-        vae_dir = _cat_base(root, "vae")  # Local
+        vae_dir = _cat_base(root, "vae")
         for p in _root_cat_files(root, "vae"):
             vkey = p.name.lower()
             if vkey in seen_up_vaes:
@@ -514,7 +579,7 @@ def scan_models_directory(
     # 5c. Scan latent_upscale_models/ (tela v0.5.20+ 3D-Conv latent upscalers)
     seen_lu: set[str] = set()
     for root, is_fb in search_roots:
-        lu_dir = root / "latent_upscale_models"
+        lu_dir = _cat_base(root, "latent_upscale_models")
         for p in _root_cat_files(root, "latent_upscale_models"):
             lkey = p.name.lower()
             if lkey in seen_lu or p.stat().st_size < 1024 * 1024:
@@ -550,7 +615,7 @@ def scan_models_directory(
     # 5d. Scan model_patches/ (tela v0.5.20+ Fun ControlNet-Union v1/v2)
     seen_cn: set[str] = set()
     for root, is_fb in search_roots:
-        mp_dir = root / "model_patches"
+        mp_dir = _cat_base(root, "model_patches")
         for p in _root_cat_files(root, "model_patches"):
             ckey = p.name.lower()
             if ckey in seen_cn or p.stat().st_size < 10 * 1024 * 1024:
@@ -586,7 +651,7 @@ def scan_models_directory(
     seen_dials: set[str] = set()
     for root, is_fb in search_roots:
         for folder in ("dials", "loras/dials"):
-            d_dir = root / Path(folder)
+            d_dir = _cat_base(root, folder)
             for p in _root_cat_files(root, folder):
                 rel_d = p.name if p.parent == d_dir else str(p.relative_to(d_dir)).replace("\\", "/")
                 dkey = rel_d.lower()
@@ -622,7 +687,7 @@ def scan_models_directory(
     # 6. Scan refmods/ (tela v0.5.1+ reusable latent RefMod modules)
     seen_refmods: set[str] = set()
     for root, is_fb in search_roots:
-        rm_dir = root / "refmods"
+        rm_dir = _cat_base(root, "refmods")
         for p in _root_cat_files(root, "refmods"):
             rel_rm = p.name if p.parent == rm_dir else str(p.relative_to(rm_dir)).replace("\\", "/")
             rel_stem = rel_rm[:-len(".safetensors")] if rel_rm.lower().endswith(".safetensors") else p.stem

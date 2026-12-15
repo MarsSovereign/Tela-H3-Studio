@@ -6,6 +6,26 @@
 
 ---
 
+## v0.5.1（2026-12-15）
+
+### 启动可靠性、ES 模块 MIME 加固与静态资源防缓存
+- **Windows 注册表 `.js` MIME 纠偏与启动容错（`studio/app.py`、`studio/static/index.html`、`studio/static/js/*`）**：
+  - 主动覆盖 Windows 注册表被污染的 `.js` `text/plain` 映射，确保 FastAPI 始终以标准 `application/javascript` 下发原生 ES 模块。
+  - 新增 `studio/app.py` 直接运行 `sys.path` 兜底、旧版 Chromium 兼容 Polyfill（`Object.hasOwn` / `Array.prototype.at` / `String.prototype.replaceAll`）、静态资源 `?v=0.5.1` 防缓存参数、弹性弹窗容错（`openModal`）及 8 秒启动诊断看门狗。
+
+### 显存与缩略图优化、自动关机、通知及社区 PR 合入
+- **轻量 `/api/thumb` JPEG 缩略图缓存与舞台 `<video>` 解码器显存释放（[PR #50](https://github.com/panxxpan/Tela-H3-Studio/pull/50)，感谢 [@pokedo0](https://github.com/pokedo0)）**：
+  - 画廊改用 `/api/thumb` 按需 JPEG 缩略图缓存与 `<img loading="lazy">`，杜绝列表页视频解码器堆积；切图/清屏时在保护画中画（PiP）的前提下释放舞台 `<video>` 解码显存并复用 DOM 节点。
+- **队列完成后自动关机、统一桌面通知、0.1 MP 试片、作品收藏与舞台参数折叠面板（[PR #52](https://github.com/panxxpan/Tela-H3-Studio/pull/52)、[PR #51](https://github.com/panxxpan/Tela-H3-Studio/pull/51)，感谢 [@pokedo0](https://github.com/pokedo0)、[@chenyufei434-glitch](https://github.com/chenyufei434-glitch)）**：
+  - 新增批量队列完成后自动关机控制器（`studio/services/auto_shutdown.py`）与顶部实时倒计时取消横幅；集成 Windows 原生 WinRT Toast 桌面通知与三音符完成提示音（`video_done.wav`，并发出 `<audio silent="true"/>` 防止系统提示音重叠）。
+  - 新增 `0.1 MP (极速试片)` 视频草稿预设、作品画廊星标收藏与「★ 仅看收藏」筛选，以及舞台下方可折叠「生成参数」详情面板。
+- **Kohya H3 LoRA 识别、ComfyUI 分组 TE 警告、扁平目录支持与可搜索 LoRA 下拉（[PR #47](https://github.com/panxxpan/Tela-H3-Studio/pull/47)、[PR #48](https://github.com/panxxpan/Tela-H3-Studio/pull/48)、[PR #49](https://github.com/panxxpan/Tela-H3-Studio/pull/49)，感谢 [@MarsSovereign](https://github.com/MarsSovereign)）**：
+  - 兼容 Kohya 格式 H3 LoRA 自动识别，明确拦截并提示 ComfyUI 分组 `w4/w6`（`weight_s_rel`）文本编码器不支持情况，支持附加模型目录扁平存放 `.safetensors` 权重，升级 LoRA 下拉为可搜索选择器并修复小数输入（如 `0.`）被吞的问题。
+- **视频换人 `<Picture 2..7>` 拖拽多图、逐图用途标签与 AI 写词输入项管理（[Issue #53](https://github.com/panxxpan/Tela-H3-Studio/issues/53)，感谢 [@Jimmy9511](https://github.com/Jimmy9511)）**：
+  - 视频换人新增 `<Picture 2..7>` 拖拽多图批量上传、每张参考图独立用途标签（服装配饰/手持道具/背景环境/符号元素/角色补充/通用补充/自定义）与写词前输入项管理/场景补充说明。
+
+---
+
 ## v0.5.0（2026-12-15）
 
 ### 全量适配 `sfumato-ai/tela v0.5.21` 内核（`BEST_TELA_VERSION = "0.5.21"`）

@@ -305,6 +305,40 @@ def _normalize_gpu_limit(raw: Any) -> int:
     return max(10, min(100, val))
 
 
+DEFAULT_CONFIG: dict[str, Any] = {
+    "onboarding_done": False,
+    "user_mode": "",
+    "user_ui_mode": "beginner",  # beginner | pro
+    "models_dir": "",
+    "extra_models_dirs": [],
+    "gpu_device": 0,
+    "vram_policy": "auto",  # auto | quality | speed | low_vram
+    "vram_budget_mode": "recommended",  # recommended | low | high | custom
+    "vram_budget_custom_gb": 0.0,
+    "ram_budget_mode": "auto",  # auto | custom
+    "ram_budget_custom_gb": 0.0,
+    "spill_dir": "",
+    "text_quant": "auto",  # auto | int8 | int4 | w4a8 | nvfp4 | nvfp4a8
+    "text_int4": False,  # Legacy compat synced with text_quant == "int4"
+    "gpu_limit": 0,  # 0=off, or 10..100 for --gpu-limit <N>%
+    "comfyui_fallback": True,  # Read-only $COMFYUI_MODELS fallback discovery
+    "llm_api_base": "",
+    "llm_api_key": "",
+    "llm_model": "deepseek-chat",
+    "llm_auto_analyze": True,
+    "auto_check_update": True,
+    "update_mirror": "",
+    "model_download_source": "auto",  # auto | hf_mirror | huggingface | modelscope
+    "skipped_update_version": "",
+    "mcp_lan_enabled": False,
+    "mcp_lan_port": DEFAULT_MCP_PORT,
+    "mcp_lan_token": "",
+    "expert_override_default": False,
+    "queue_notify_desktop": False,
+    "queue_notify_sound": True,
+}
+
+
 def load_config() -> dict[str, Any]:
     os_mod = app_attr("os", os)
     cfg_file = app_attr("CONFIG_FILE", DEFAULT_CONTEXT.CONFIG_FILE)
@@ -314,34 +348,10 @@ def load_config() -> dict[str, Any]:
 
     default_models = os_mod.environ.get("TELA_MODELS") or os_mod.environ.get("H3_MODELS") or ""
     cfg: dict[str, Any] = {
-        "onboarding_done": False,
-        "user_mode": "",
-        "user_ui_mode": "beginner",  # beginner | pro
+        **DEFAULT_CONFIG,
         "models_dir": default_models,
         "extra_models_dirs": [],
-        "gpu_device": 0,
-        "vram_policy": "auto",  # auto | quality | speed | low_vram
-        "vram_budget_mode": "recommended",  # recommended | low | high | full | custom
-        "vram_budget_custom_gb": 0.0,
-        "ram_budget_mode": "auto",  # auto | custom
-        "ram_budget_custom_gb": 0.0,
-        "spill_dir": "",
-        "text_quant": "auto",  # auto | int8 | int4 | w4a8 | nvfp4 | nvfp4a8
-        "text_int4": False,  # Legacy compat synced with text_quant == "int4"
-        "gpu_limit": 0,  # 0=off, or 10..100 for --gpu-limit <N>%
-        "comfyui_fallback": True,  # Read-only $COMFYUI_MODELS fallback discovery
-        "llm_api_base": "",
-        "llm_api_key": "",
-        "llm_model": "deepseek-chat",
-        "llm_auto_analyze": True,
-        "auto_check_update": True,
-        "update_mirror": "",
-        "model_download_source": "auto",  # auto | hf_mirror | huggingface | modelscope
-        "skipped_update_version": "",
-        "mcp_lan_enabled": False,
         "mcp_lan_port": default_mcp_port,
-        "mcp_lan_token": "",
-        "expert_override_default": False,
     }
     with io_lock:
         if cfg_file.is_file():
@@ -373,6 +383,8 @@ def load_config() -> dict[str, Any]:
         cfg.get("model_download_source")
     )
     cfg["expert_override_default"] = bool(cfg.get("expert_override_default", False))
+    cfg["queue_notify_desktop"] = bool(cfg.get("queue_notify_desktop", False))
+    cfg["queue_notify_sound"] = bool(cfg.get("queue_notify_sound", True))
     port_v = _safe_int(cfg.get("mcp_lan_port"), default_mcp_port)
     cfg["mcp_lan_port"] = port_v if 1024 <= port_v <= 65535 else default_mcp_port
     return cfg
@@ -611,6 +623,7 @@ def list_prompts_payload(kind: str = "") -> dict[str, list[dict[str, Any]]]:
 
 __all__ = [
     "BUILTIN_RECIPES",
+    "DEFAULT_CONFIG",
     "MODEL_DOWNLOAD_SOURCES",
     "MODEL_DOWNLOAD_SOURCE_LABELS",
     "_CONFIG_IO_LOCK",

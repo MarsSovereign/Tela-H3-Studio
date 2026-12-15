@@ -12,6 +12,8 @@ from studio.core.context import app_attr
 from studio.schemas import (
     AiWritePromptReq,
     AnalyzeMediaReq,
+    AutoShutdownArmReq,
+    AutoShutdownCancelReq,
     ExtractLastFrameReq,
     ImageGenReq,
     LlmModelsReq,
@@ -27,6 +29,7 @@ from studio.schemas import (
     UpscaleReq,
     VideoGenReq,
 )
+from studio.services.auto_shutdown import AUTO_SHUTDOWN
 from studio.services.comfy_llm import (
     run_ai_write_prompt,
     run_analyze_media,
@@ -35,6 +38,7 @@ from studio.services.comfy_llm import (
     run_polish_prompt,
     run_swap_watch_prompt,
 )
+from studio.services.completion_notify import COMPLETION_NOTIFY
 from studio.services.generation_runner import (
     _enqueue_render_batch,
     _get_doc_for_enqueue,
@@ -88,44 +92,102 @@ def api_storyboard_concat(req: StoryboardConcatReq) -> dict[str, Any]:
 
 @router.get("/api/queue")
 def api_get_queue() -> dict[str, Any]:
-    return app_attr("QUEUE_CTRL", None).snapshot()
+    snap = app_attr("QUEUE_CTRL", None).snapshot()
+    auto_sd = app_attr("AUTO_SHUTDOWN", AUTO_SHUTDOWN)
+    return {**snap, "auto_shutdown": auto_sd.snapshot() if auto_sd is not None else {}}
 
 
 @router.post("/api/queue/pause")
 def api_queue_pause(req: QueuePauseReq) -> dict[str, Any]:
     queue_ctrl = app_attr("QUEUE_CTRL", None)
     paused = queue_ctrl.set_paused(bool(req.paused))
-    return {"ok": True, "paused": paused, "queue": queue_ctrl.snapshot()}
+    auto_sd = app_attr("AUTO_SHUTDOWN", AUTO_SHUTDOWN)
+    return {
+        "ok": True,
+        "paused": paused,
+        "queue": queue_ctrl.snapshot(),
+        "auto_shutdown": auto_sd.snapshot() if auto_sd is not None else {},
+    }
 
 
 @router.post("/api/queue/{task_id}/reorder")
 def api_queue_reorder(task_id: str, req: QueueReorderReq) -> dict[str, Any]:
     queue_ctrl = app_attr("QUEUE_CTRL", None)
     moved = queue_ctrl.reorder_pending(task_id, req.direction)
-    return {"ok": moved, "queue": queue_ctrl.snapshot()}
+    auto_sd = app_attr("AUTO_SHUTDOWN", AUTO_SHUTDOWN)
+    return {
+        "ok": moved,
+        "queue": queue_ctrl.snapshot(),
+        "auto_shutdown": auto_sd.snapshot() if auto_sd is not None else {},
+    }
 
 
 @router.delete("/api/queue/{task_id}")
 def api_queue_remove(task_id: str) -> dict[str, Any]:
     queue_ctrl = app_attr("QUEUE_CTRL", None)
     tasks = app_attr("TASKS", None)
+    auto_sd = app_attr("AUTO_SHUTDOWN", AUTO_SHUTDOWN)
     snap = queue_ctrl.snapshot()
     active = snap.get("active")
     if active and active.get("id") == task_id:
         if tasks is not None:
             tasks.cancel()
-        return {"ok": True, "action": "canceling_active", "queue": queue_ctrl.snapshot()}
+        return {
+            "ok": True,
+            "action": "canceling_active",
+            "queue": queue_ctrl.snapshot(),
+            "auto_shutdown": auto_sd.snapshot() if auto_sd is not None else {},
+        }
     removed = queue_ctrl.remove_pending(task_id)
     if removed is None:
         raise HTTPException(status_code=404, detail="队列中找不到指定任务")
-    return {"ok": True, "action": "removed_pending", "task": removed, "queue": queue_ctrl.snapshot()}
+    return {
+        "ok": True,
+        "action": "removed_pending",
+        "task": removed,
+        "queue": queue_ctrl.snapshot(),
+        "auto_shutdown": auto_sd.snapshot() if auto_sd is not None else {},
+    }
 
 
 @router.post("/api/queue/clear")
 def api_queue_clear() -> dict[str, Any]:
     queue_ctrl = app_attr("QUEUE_CTRL", None)
     cleared = queue_ctrl.clear_pending()
-    return {"ok": True, "cleared": cleared, "queue": queue_ctrl.snapshot()}
+    snap = queue_ctrl.snapshot()
+    notify_ctrl = app_attr("COMPLETION_NOTIFY", COMPLETION_NOTIFY)
+    auto_sd = app_attr("AUTO_SHUTDOWN", AUTO_SHUTDOWN)
+    if notify_ctrl is not None:
+        notify_ctrl.on_queue_cleared(cleared, snap)
+    if auto_sd is not None:
+        auto_sd.on_queue_cleared()
+    return {
+        "ok": True,
+        "cleared": cleared,
+        "queue": snap,
+        "auto_shutdown": auto_sd.snapshot() if auto_sd is not None else {},
+    }
+
+
+@router.get("/api/queue/auto-shutdown")
+def api_get_auto_shutdown() -> dict[str, Any]:
+    auto_sd = app_attr("AUTO_SHUTDOWN", AUTO_SHUTDOWN)
+    return auto_sd.snapshot()
+
+
+@router.post("/api/queue/auto-shutdown")
+def api_set_auto_shutdown(req: AutoShutdownArmReq) -> dict[str, Any]:
+    auto_sd = app_attr("AUTO_SHUTDOWN", AUTO_SHUTDOWN)
+    snap = auto_sd.arm(enabled=req.enabled, delay_sec=req.delay_sec)
+    return {"ok": True, "auto_shutdown": snap}
+
+
+@router.post("/api/queue/auto-shutdown/cancel")
+def api_cancel_auto_shutdown(req: AutoShutdownCancelReq | None = None) -> dict[str, Any]:
+    disable = True if req is None else bool(req.disable)
+    auto_sd = app_attr("AUTO_SHUTDOWN", AUTO_SHUTDOWN)
+    snap = auto_sd.cancel(disable=disable, reason="user")
+    return {"ok": True, "auto_shutdown": snap}
 
 
 @router.get("/api/history")
@@ -207,11 +269,13 @@ def api_polish_prompt(req: PolishPromptReq) -> dict[str, Any]:
 __all__ = [
     "api_ai_write_prompt",
     "api_analyze_media",
+    "api_cancel_auto_shutdown",
     "api_extract_last_frame",
     "api_gen_image",
     "api_gen_swap",
     "api_gen_upscale",
     "api_gen_video",
+    "api_get_auto_shutdown",
     "api_get_history",
     "api_get_history_detail",
     "api_get_queue",
@@ -226,6 +290,7 @@ __all__ = [
     "api_queue_pause",
     "api_queue_remove",
     "api_queue_reorder",
+    "api_set_auto_shutdown",
     "api_storyboard_concat",
     "api_swap_watch_prompt",
     "router",

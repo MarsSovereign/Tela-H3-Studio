@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Tela Studio v0.5.0 — Visual Workbench & Production Backend for sfumato-ai/tela."""
+"""Tela Studio v0.5.1 — Visual Workbench & Production Backend for sfumato-ai/tela."""
 
 from __future__ import annotations
 
@@ -11,6 +11,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+_REPO_ROOT = str(Path(__file__).resolve().parents[1])
+if os.path.normcase(_REPO_ROOT) not in {os.path.normcase(p) for p in sys.path if p}:
+    sys.path.insert(0, _REPO_ROOT)
+
 if __name__ == "__main__":
     sys.modules["studio.app"] = sys.modules[__name__]
 
@@ -20,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 import requests
 
-STUDIO_VERSION = "0.5.0"
+STUDIO_VERSION = "0.5.1"
 RECOMMENDED_TELA_VERSION = "0.5.1"
 BEST_TELA_VERSION = "0.5.21"
 os.environ.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
@@ -106,6 +110,16 @@ register_runtime_singletons(
 )
 app = FastAPI(title="Tela Studio", version=STUDIO_VERSION)
 app.mount("/outputs", StaticFiles(directory=str(OUTPUT_DIR)), name="outputs")
+mimetypes.init()
+for _ext, _mime in (
+    (".js", "text/javascript"),
+    (".mjs", "text/javascript"),
+    (".css", "text/css"),
+    (".svg", "image/svg+xml"),
+    (".json", "application/json"),
+    (".wav", "audio/wav"),
+):
+    mimetypes.add_type(_mime, _ext, strict=True)
 app.mount("/static", StaticFiles(directory=str(STUDIO_DIR / "static")), name="static")
 
 
@@ -113,6 +127,12 @@ app.mount("/static", StaticFiles(directory=str(STUDIO_DIR / "static")), name="st
 async def _static_no_cache_middleware(request: Request, call_next):
     response = await call_next(request)
     path = request.url.path
+    if path.startswith("/static/") and response.status_code == 200:
+        low_path = path.lower()
+        if low_path.endswith((".js", ".mjs")):
+            response.headers["content-type"] = "text/javascript; charset=utf-8"
+        elif low_path.endswith(".css"):
+            response.headers["content-type"] = "text/css; charset=utf-8"
     if (
         (path == "/" or path.startswith("/static/") or (path.startswith("/api/") and path != "/api/logs/stream"))
         and "Cache-Control" not in response.headers

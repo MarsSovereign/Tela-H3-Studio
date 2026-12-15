@@ -3,18 +3,11 @@
  * ========================================================================== */
 
 import { state, PIKA_6STEP_KNOTS } from '../core/store-schema.js';
-import { esc, numOr, toast, setFieldHint, registerActions, invokeAction, secToFrames, getActiveCanvasSize, _refreshCustomSizeUi } from '../core/binding-actions.js';
+import { esc, numOr, toast, setFieldHint, registerActions, invokeAction, secToFrames, getActiveCanvasSize, _refreshCustomSizeUi, buildThumbUrl } from '../core/binding-actions.js';
 import { callApiJson, callStartTaskWatch } from '../core/api-stream.js';
-import { _refreshChainedUpscaleUi, expandStep, getSwapCtaLabel, inferLoraFamilyJs, inferVideoTargetRoleJs, refreshCompatibilitySelects, refreshOom, renderExtraLoras, setMode, syncSparkReblockReuse, updateStepSummaries } from '../components/shared-panels.js';
-import { _dropDimPill, _normalizeRefmodItems, _refChipOrdHtml, attachRefReorderHandlers, captureDraftPrompt, openRefmodModal, pickFile, thumbAttrs } from '../components/media-prompt.js';
-
-// Local: never write back into the number box being typed in (mars-local.js); plain write when it isn't loaded.
-function _lxMirrorNum(id, val) {
-  if (globalThis._mirrorNumInput) return globalThis._mirrorNumInput(id, val);
-  const el = document.getElementById(id);
-  if (el) el.value = val;
-}
-
+import { _refreshChainedUpscaleUi, expandStep, getSwapCtaLabel, inferLoraFamilyJs, inferVideoTargetRoleJs, refreshCompatibilitySelects, refreshOom, renderExtraLoras, setMode, syncSearchSelect, syncSparkReblockReuse, updateStepSummaries } from '../components/shared-panels.js';
+import { _dropDimPill, _normalizeRefmodItems, _refChipOrdHtml, attachRefReorderHandlers, buildSwapTemplateText, captureDraftPrompt, openRefmodModal, pickFile, renderSwapAiInputsSummary, renderSwapExtraList, renderSwapExtras, resolveSwapExtraRoles, syncSwapExtraRole, thumbAttrs } from '../components/media-prompt.js';
+export { resolveSwapExtraRoles, renderSwapAiInputsSummary, syncSwapExtraRole, renderSwapExtras, renderSwapExtraList, buildSwapTemplateText };
 
 function _vsGetI18n() {
   return typeof I18n !== 'undefined' ? I18n : globalThis.I18n;
@@ -32,8 +25,9 @@ function _vsSetValPair(bId, pId, val, isChk = false) {
     if (b) b.checked = !!val;
     if (p) p.checked = !!val;
   } else {
-    if (b) b.value = val;
-    if (p) p.value = val;
+    const act = typeof document !== 'undefined' ? document.activeElement : null;
+    if (b && (b.tagName === 'SELECT' || act !== b)) b.value = val;
+    if (p && (p.tagName === 'SELECT' || act !== p)) p.value = val;
   }
 }
 
@@ -68,7 +62,8 @@ export function setSwapEngine(eng, opts = {}) {
   document.querySelectorAll('#bSwapEngineSeg .seg-item, #pSwapEngineSeg .seg-item').forEach(b => {
     b.classList.toggle('active', b.dataset.val === nextEng);
   });
-  _vsToggleIds(['bSwapExtraWrap', 'bSwapPinsRow', 'psPinsRow'], !isRemake);
+  _vsToggleIds(['bSwapPinsRow', 'psPinsRow'], !isRemake);
+  _vsToggleIds(['bSwapExtraWrap', 'pSwapExtraWrap'], isEdit);
   _vsToggleIds(['bSwapRef2vaFields', 'bSwapBlurWrap', 'psRef2vaDescWrap', 'psSwapFlagsRow', 'psResetPromptBtn', 'bSwapWatchPromptBtn', 'psWatchPromptBtn', 'bSwapDetectCutsBtn', 'pSwapDetectCutsBtn'], isEdit);
   _vsToggleIds(['bSwapEditFields'], !isEdit);
   _vsToggleIds(['bSwapLoraWrap', 'bSwapOptsRow'], isEdit);
@@ -159,25 +154,40 @@ export function syncSwapField(field, val) {
     _vsSetValPair('bSwapDur', 'pSwapDur', val);
     document.getElementById('bSwapStartWrap').classList.toggle('hidden', val !== 'preview_5s');
   } else if (field === 'start') {
-    state.swap.startSec = numOr(val, 0);
+    const raw = String(val ?? '').trim();
+    if (raw !== '' && !raw.endsWith('.') && raw !== '-') {
+      state.swap.startSec = numOr(raw, 0);
+    }
     _vsSetValPair('bSwapStart', 'pSwapStart', val);
   } else if (field === 'pins') {
     state.swap.pins = String(val || '');
     ['bSwapPins', 'psPins'].forEach(id => { const el = document.getElementById(id); if (el && el.value !== state.swap.pins) el.value = state.swap.pins; });
   } else if (field === 'keyframeUntil') {
-    state.swap.keyframeUntil = Math.max(0, Math.min(1, numOr(val, 0.9)));
+    const raw = String(val ?? '').trim();
+    if (raw !== '' && !raw.endsWith('.') && raw !== '-') {
+      state.swap.keyframeUntil = Math.max(0, Math.min(1, numOr(raw, 0.9)));
+    }
     const pKu = document.getElementById('psKeyframeUntil');
-    if (pKu && document.activeElement !== pKu) pKu.value = state.swap.keyframeUntil;
+    if (pKu && document.activeElement !== pKu) pKu.value = val;
   } else if (field === 'customPrompt') {
     state.swap.customPrompt = String(val || '');
-    ['bSwapEditPrompt', 'pSwapCustomPrompt'].forEach(id => { const el = document.getElementById(id); if (el && el.value !== state.swap.customPrompt) el.value = state.swap.customPrompt; });
+    ['bSwapEditPrompt', 'pSwapCustomPrompt'].forEach(id => { const el = document.getElementById(id); if (el && document.activeElement !== el && el.value !== state.swap.customPrompt) el.value = state.swap.customPrompt; });
+  } else if (field === 'sceneNote') {
+    state.swap.sceneNote = String(val ?? '');
+    ['bSwapSceneNote', 'pSwapSceneNote'].forEach(id => { const el = document.getElementById(id); if (el && document.activeElement !== el && el.value !== state.swap.sceneNote) el.value = state.swap.sceneNote; });
+    renderSwapAiInputsSummary();
   } else if (field === 'lora') {
     state.swap.lora = val;
     _vsSetValPair('bSwapLora', 'psLora', val);
+    syncSearchSelect('bSwapLora');
+    syncSearchSelect('psLora');
     document.getElementById('bSwapLoraStr').classList.toggle('hidden', val === 'none');
   } else if (field === 'loraStr') {
-    state.swap.loraStr = numOr(val, 1.0);
-    _lxMirrorNum('bSwapLoraStr', val); _lxMirrorNum('psLoraStr', val);  // Local: keep the decimal point while typing
+    const raw = String(val ?? '').trim();
+    if (raw !== '' && !raw.endsWith('.') && raw !== '-') {
+      state.swap.loraStr = numOr(raw, 1.0);
+    }
+    _vsSetValPair('bSwapLoraStr', 'psLoraStr', val);
   } else if (field === 'blur') {
     const bm = ['none', 'head_only', 'full_body'].includes(val) ? val : 'none';
     state.swap.blurMode = bm;
@@ -191,6 +201,7 @@ export function syncSwapField(field, val) {
   _refreshCustomSizeUi('swap');
   updateSwapPinsHint();
   updateSwapCustomPreview();
+  renderSwapAiInputsSummary();
   _refreshChainedUpscaleUi('swap');
   refreshOom();
   invokeAction('updateCli');
@@ -231,8 +242,9 @@ export function clearSwapMask() {
 }
 
 export function clearSwapRole() {
-  state.swap.rolePath = ''; state.swap.roleUrl = ''; state.swap.roleName = '';
+  state.swap.rolePath = ''; state.swap.roleUrl = ''; state.swap.roleThumbUrl = ''; state.swap.roleName = '';
   renderSwapDrops();
+  renderSwapAiInputsSummary();
   updateSwapPinsHint();
   invokeAction('schedulePreview');
 }
@@ -241,42 +253,18 @@ export function renderSwapDrops() {
   const isEdit = state.swap.engine === 'viggle_edit';
   const hasRefmod = (state.swap.refmods || []).length > 0;
   const rHtml = state.swap.roleUrl
-    ? `<img class="drop-thumb" ${thumbAttrs(state.swap.roleUrl, state.swap.roleName)} /><span class="drop-replace" onclick="event.stopPropagation();pickFile('swapRole')">更换</span><div style="display:flex;align-items:center;gap:6px;width:100%;justify-content:space-between;"><span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(state.swap.roleName)}</span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();clearSwapRole()">清除</button></div>`
+    ? `<img class="drop-thumb" ${thumbAttrs(state.swap.roleUrl, state.swap.roleName, state.swap.roleThumbUrl)} /><span class="drop-replace" onclick="event.stopPropagation();pickFile('swapRole')">更换</span><div style="display:flex;align-items:center;gap:6px;width:100%;justify-content:space-between;"><span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(state.swap.roleName)}</span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();clearSwapRole()">清除</button></div>`
     : (isEdit
         ? `<div class="swatch" style="background:#2563EB;">关键帧</div><div style="font-size:13px;font-weight:600;">编辑参考图 #1${hasRefmod ? '（可选）' : ''}</div><div class="sub">${hasRefmod ? '已挂载 RefMod · 可留空直跑' : '修图后的关键帧'}</div>`
         : `<div class="swatch" style="background:#2563EB;" data-i18n-key="badge.character">角色</div><div style="font-size:13px;font-weight:600;">新角色照片${hasRefmod ? '（可选）' : ''}</div><div class="sub">${hasRefmod ? '已挂载 RefMod · 可留空直跑' : '正面全身 / 半身'}</div>`);
   const durStr = state.swap.vidMeta?.duration ? `${state.swap.vidMeta.width}×${state.swap.vidMeta.height} · ${state.swap.vidMeta.duration}s` : 'MP4 / MOV';
+  const vThumb = state.swap.vidThumbUrl || buildThumbUrl(state.swap.vidUrl, '', 360);
   const vHtml = state.swap.vidUrl
-    ? `<video class="drop-thumb" src="${esc(state.swap.vidUrl)}" muted style="cursor:pointer;"></video><span class="drop-replace" onclick="event.stopPropagation();pickFile('swapVid')">更换</span><div style="font-size:12px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(state.swap.vidName)}</div><div class="sub mono">${durStr}</div>`
+    ? `<img class="drop-thumb" loading="lazy" src="${esc(vThumb)}" data-fallback-src="${esc(state.swap.vidUrl)}" onerror="onThumbImgError(this)" style="cursor:pointer;" /><span class="drop-replace" onclick="event.stopPropagation();pickFile('swapVid')">更换</span><div style="font-size:12px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(state.swap.vidName)}</div><div class="sub mono">${durStr}</div>`
     : `<div class="swatch" style="background:#0EA5E9;">视频</div><div style="font-size:13px;font-weight:600;">${isEdit ? '待编辑原视频' : '原动作视频'}</div><div class="sub">MP4 / MOV</div>`;
   ['bSwapRoleDrop', 'pSwapRoleDrop'].forEach(id => { const el = document.getElementById(id); if (el) { el.innerHTML = rHtml; el.classList.toggle('filled', !!state.swap.roleUrl); } });
   ['bSwapVidDrop', 'pSwapVidDrop'].forEach(id => { const el = document.getElementById(id); if (el) { el.innerHTML = vHtml; el.classList.toggle('filled', !!state.swap.vidUrl); } });
-  updateStepSummaries();
-}
-
-export function renderSwapExtraList() {
-  const isRemake = state.swap.engine === 'viggle_swap' || state.swap.engine === 'viggle_edit';
-  const len = state.swap.extraRefs.length;
-  const html = state.swap.extraRefs.map((x, i) => `
-    <div class="ref-chip" draggable="true" data-ref-group="swapExtra" data-ref-idx="${i}" title="可拖动调整参考顺序">
-      <div style="display:flex;align-items:center;gap:8px;min-width:0;">
-        <span class="ref-drag-handle" data-i18n-skip>⋮⋮</span>
-        <img ${thumbAttrs(x.url, x.name)} /><span class="badge b-blue mono">${isRemake ? 'Ref #' + (i + 2) : '&lt;Picture ' + (i + 2) + '&gt;'}</span>
-        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(x.name)}</span>
-      </div>
-      <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
-        ${!isRemake ? `<select style="width:auto;min-width:66px;padding:2px 4px;font-size:11px;" onchange="setRefItemMod('swapExtra',${i},'sizeMode',this.value)"><option value="">Auto</option><option value="match"${x.sizeMode === 'match' ? ' selected' : ''} data-i18n-skip>:match</option><option value="max"${x.sizeMode === 'max' ? ' selected' : ''} data-i18n-skip>:max</option></select>` : ''}
-        ${!isRemake ? `<button type="button" class="btn btn-sm${x.promptOnly ? ' btn-blue' : ''}" style="padding:1px 6px;font-size:11px;" title="纯语义读入提示词（不编码潜空间）" onclick="event.stopPropagation();toggleRefPromptOnly('swapExtra',${i})" data-i18n-skip>:prompt</button>` : ''}
-        ${_refChipOrdHtml('swapExtra', i, len)}
-        <button class="btn btn-sm" onclick="event.stopPropagation();state.swap.extraRefs.splice(${i},1);renderSwapExtraList();updateCli()">×</button>
-      </div>
-    </div>`).join('');
-  ['bSwapExtraList', 'pSwapExtraList'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.innerHTML = html;
-  });
-  attachRefReorderHandlers(['bSwapExtraList', 'pSwapExtraList'], 'swapExtra');
-  updateSwapPinsHint();
+  renderSwapAiInputsSummary();
   updateStepSummaries();
 }
 
@@ -327,7 +315,9 @@ export async function aiPolishSwap(btn) {
         is_turnaround: state.swap.isTurnaround,
         keep_bg: document.getElementById('psKeepBg').checked,
         blur_mode: (isEdit && mode !== 'pro') ? 'none' : (state.swap.blurMode || 'none'),
-        extra_ref_count: state.swap.extraRefs.length
+        extra_ref_count: state.swap.extraRefs.length,
+        extra_ref_roles: resolveSwapExtraRoles(),
+        swap_scene_note: String(state.swap.sceneNote || '')
       })
     });
     syncSwapField('customPrompt', res.prompt);
@@ -364,6 +354,8 @@ export async function aiWatchSwapPrompt(btn) {
         role_image: state.swap.rolePath,
         guide_video: state.swap.vidPath,
         extra_images: (state.swap.extraRefs || []).map(x => x.path),
+        extra_ref_roles: resolveSwapExtraRoles(),
+        swap_scene_note: String(state.swap.sceneNote || ''),
         prompt_style: promptStyle,
         swap_engine: state.swap.engine || 'ref2va',
         keep_bg: keepBg,
@@ -430,44 +422,19 @@ export function fillSwapTemplate() {
   }
   const style = document.getElementById('pSwapStyle')?.value || 'concise';
   const targetRaw = (state.swap.target || '').trim();
-  const target = targetRaw ? `the ${targetRaw}` : 'the main person';
   const roleRaw = (state.swap.roleDesc || '').trim();
-  const role = roleRaw || 'the character';
-  const subjectLead = roleRaw ? `the character (${roleRaw})` : 'the character';
   const extraN = Array.isArray(state.swap.extraRefs) ? Math.min(6, state.swap.extraRefs.length) : 0;
-  const extraList = Array.from({ length: extraN }, (_, i) => `<Picture ${i + 2}>`).join(', ');
-  const keepBg = document.getElementById('psKeepBg') ? !!document.getElementById('psKeepBg').checked : true;
-  const keepAudio = (document.getElementById('psAudio')?.value || 'auto') !== 'mute';
-  const others = keepBg ? 'other people, scene background, camera movement and lighting' : 'other people and camera movement';
-
-  if (style === 'h3_6section') {
-    const defs = ['subject_definitions:', `<Subject 1> is ${subjectLead} from <Picture 1>.`];
-    for (let i = 2; i <= extraN + 1; i++) defs.push(`<Picture ${i}> provides supplementary outfit or prop details for <Subject 1>.`);
-    defs.push(`<Subject 2> is ${target} in <Video 1>, the one being replaced.`);
-    defs.push(`<Subject 3> is everything else in <Video 1>: the ${others}.`);
-    defs.push('<Video 1> is the source reference video.');
-    if (keepAudio) defs.push('<Audio 1> is the synchronized audio track of <Video 1> and is reused.');
-    const ret = [
-      '', 'summary:',
-      `[video editing + reference generation${keepAudio ? ' + audio reuse' : ''}] Replace <Subject 2> in <Video 1> with <Subject 1> while keeping <Subject 3> consistent.`,
-      '', 'retention_analysis:',
-      '<Subject 1> (appears in [Shot 1]): fully_preserved - face, hairstyle, skin tone, and outfit from <Picture 1>.',
-      '<Subject 2> (position and motion): attribute_transfer - exact posture, position, actions, and timing transferred to <Subject 1>.',
-      `<Subject 3> (appears in [Shot 1]): fully_preserved - ${others} stay consistent with <Video 1>.`,
-    ];
-    if (keepAudio) ret.push('<Audio 1>: fully_copy - original synchronized audio track reused 1:1.');
-    const tail = [
-      '', 'detailed_description:',
-      `[Shot 1] In the same framing as <Video 1>, <Subject 1> occupies the exact position of ${target}${extraList ? `, incorporating details from ${extraList},` : ','} performing the same actions and timing while ${others} match <Video 1>.`,
-      '', 'overall_soundscape:',
-      keepAudio ? 'The original synchronized audio of <Audio 1> continues uninterrupted.' : 'Natural ambient sound matching the scene.',
-      '', 'non_diegetic_music:', 'N/A',
-    ];
-    syncSwapField('customPrompt', [...defs, ...ret, ...tail].join('\n'));
-    return;
-  }
-  const extraClause = extraList ? ` (incorporating details from ${extraList})` : '';
-  syncSwapField('customPrompt', `Replace ${target} in <Video 1> with ${role} from <Picture 1>${extraClause}, keeping the exact face, hairstyle, skin tone, and clothing from <Picture 1> consistent in every frame, repeating the same actions and timing, and keeping the ${others} from <Video 1>.`);
+  const txt = buildSwapTemplateText({
+    style,
+    target: targetRaw ? `the ${targetRaw}` : 'the main person',
+    role: roleRaw || 'the character',
+    subjectLead: roleRaw ? `the character (${roleRaw})` : 'the character',
+    resolvedRoles: resolveSwapExtraRoles().slice(0, extraN),
+    sceneNote: String(state.swap.sceneNote || '').trim(),
+    keepBg: document.getElementById('psKeepBg') ? !!document.getElementById('psKeepBg').checked : true,
+    keepAudio: (document.getElementById('psAudio')?.value || 'auto') !== 'mute',
+  });
+  syncSwapField('customPrompt', txt);
 }
 
 /* ================= VIDEO GEN SUBMODES, SAMPLING ALIGNMENT & FOOLPROOFING ================= */
@@ -1151,10 +1118,18 @@ export function syncVidField(field, val, opts = {}) {
   if (field === 'lora') {
     state.video.lora = val;
     _vsSetValPair('bVidLora', 'pvLora', val);
+    syncSearchSelect('bVidLora');
+    syncSearchSelect('pvLora');
     document.getElementById('bVidLoraStr').classList.toggle('hidden', val === 'none');
     if (!opts.skipAlign) alignSamplingForLora(val, !!opts.silent);
   }
-  if (field === 'loraStr') { state.video.loraStr = numOr(val, 1.0); _lxMirrorNum('bVidLoraStr', val); _lxMirrorNum('pvLoraStr', val); }  // Local
+  if (field === 'loraStr') {
+    const raw = String(val ?? '').trim();
+    if (raw !== '' && !raw.endsWith('.') && raw !== '-') {
+      state.video.loraStr = numOr(raw, 1.0);
+    }
+    _vsSetValPair('bVidLoraStr', 'pvLoraStr', val);
+  }
 
   const sz = getActiveCanvasSize('video');
   const f = secToFrames(state.video.seconds);
@@ -1263,31 +1238,32 @@ export function drawSig() {
 export function renderVidDrops() {
   const sMeta = _dropDimPill(state.video.singleMeta);
   const sHtml = state.video.singleUrl
-    ? `<img class="drop-thumb" ${thumbAttrs(state.video.singleUrl, state.video.singleName)} /><span class="drop-replace" onclick="event.stopPropagation();pickFile('vidSingle')">更换</span>${sMeta}<div style="display:flex;align-items:center;gap:8px;width:100%;justify-content:space-between;"><span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(state.video.singleName)}</span><button class="btn btn-sm" onclick="event.stopPropagation();state.video.singlePath='';state.video.singleUrl='';state.video.singleName='';state.video.singleMeta=null;renderVidDrops();updateCli()">清除</button></div>`
+    ? `<img class="drop-thumb" ${thumbAttrs(state.video.singleUrl, state.video.singleName, state.video.singleThumbUrl)} /><span class="drop-replace" onclick="event.stopPropagation();pickFile('vidSingle')">更换</span>${sMeta}<div style="display:flex;align-items:center;gap:8px;width:100%;justify-content:space-between;"><span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(state.video.singleName)}</span><button class="btn btn-sm" onclick="event.stopPropagation();state.video.singlePath='';state.video.singleUrl='';state.video.singleThumbUrl='';state.video.singleName='';state.video.singleMeta=null;renderVidDrops();updateCli()">清除</button></div>`
     : `<div style="font-size:13px;font-weight:600;">拖入一张首帧图（可选）</div><div class="sub">不传图就是纯文字生成有声视频</div>`;
   ['bVidRefDrop', 'pVidRefDrop'].forEach(id => { const el = document.getElementById(id); el.innerHTML = sHtml; el.classList.toggle('filled', !!state.video.singleUrl); });
 
-  const renderFrameSlot = (ids, url, name, meta, kindKey, labelPrefix, emptyTitle, emptySub) => {
+  const renderFrameSlot = (ids, url, thumbUrl, name, meta, kindKey, labelPrefix, emptyTitle, emptySub) => {
     const dimHtml = _dropDimPill(meta);
     const html = url
-      ? `<img class="drop-thumb" ${thumbAttrs(url, name)} /><span class="drop-replace" onclick="event.stopPropagation();pickFile('${kindKey === 'first' ? 'vidFirst' : 'vidLast'}')">更换</span>${dimHtml}<div style="display:flex;align-items:center;gap:6px;width:100%;justify-content:space-between;"><span style="font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span>${labelPrefix}</span><span data-i18n-skip>: </span><span data-i18n-skip>${esc(name)}</span></span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();clearVidFrame('${kindKey}')">清除</button></div>`
+      ? `<img class="drop-thumb" ${thumbAttrs(url, name, thumbUrl)} /><span class="drop-replace" onclick="event.stopPropagation();pickFile('${kindKey === 'first' ? 'vidFirst' : 'vidLast'}')">更换</span>${dimHtml}<div style="display:flex;align-items:center;gap:6px;width:100%;justify-content:space-between;"><span style="font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span>${labelPrefix}</span><span data-i18n-skip>: </span><span data-i18n-skip>${esc(name)}</span></span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();clearVidFrame('${kindKey}')">清除</button></div>`
       : `<div style="font-weight:600;">${emptyTitle}</div><div class="sub">${emptySub}</div>`;
     ids.forEach(id => { const el = document.getElementById(id); if (el) { el.innerHTML = html; el.classList.toggle('filled', !!url); } });
   };
-  renderFrameSlot(['bVidFirstDrop', 'pVidFirstDrop'], state.video.firstUrl, state.video.firstName, state.video.firstMeta, 'first', '首帧', '起始首帧图', '画面起点');
-  renderFrameSlot(['bVidLastDrop', 'pVidLastDrop'], state.video.lastUrl, state.video.lastName, state.video.lastMeta, 'last', '尾帧', '结束尾帧图', '画面终点');
-  renderFrameSlot(['bShotFirstDrop', 'pShotFirstDrop'], state.video.firstUrl, state.video.firstName, state.video.firstMeta, 'first', '首帧', '开场起步首帧', '可选 · 默认接力起点');
-  renderFrameSlot(['bShotLastDrop', 'pShotLastDrop'], state.video.lastUrl, state.video.lastName, state.video.lastMeta, 'last', '尾帧', '最终收尾尾帧', '可选 · 末镜收尾图');
-  const renderClipSlot = (ids, url, path, name, meta, target, clearFn, emptyTitle, emptySub) => {
+  renderFrameSlot(['bVidFirstDrop', 'pVidFirstDrop'], state.video.firstUrl, state.video.firstThumbUrl, state.video.firstName, state.video.firstMeta, 'first', '首帧', '起始首帧图', '画面起点');
+  renderFrameSlot(['bVidLastDrop', 'pVidLastDrop'], state.video.lastUrl, state.video.lastThumbUrl, state.video.lastName, state.video.lastMeta, 'last', '尾帧', '结束尾帧图', '画面终点');
+  renderFrameSlot(['bShotFirstDrop', 'pShotFirstDrop'], state.video.firstUrl, state.video.firstThumbUrl, state.video.firstName, state.video.firstMeta, 'first', '首帧', '开场起步首帧', '可选 · 默认接力起点');
+  renderFrameSlot(['bShotLastDrop', 'pShotLastDrop'], state.video.lastUrl, state.video.lastThumbUrl, state.video.lastName, state.video.lastMeta, 'last', '尾帧', '最终收尾尾帧', '可选 · 末镜收尾图');
+  const renderClipSlot = (ids, url, thumbUrl, path, name, meta, target, clearFn, emptyTitle, emptySub) => {
     const has = !!(url || path), disp = name || _shotBaseName(path);
     const metaPill = meta?.duration ? `<span class="drop-meta-pill">${esc(`${meta.width || '?'}×${meta.height || '?'} · ${meta.duration}s`)}</span>` : _dropDimPill(meta);
+    const tUrl = thumbUrl || buildThumbUrl(url, '', 360);
     const html = has
-      ? `${url ? `<video class="drop-thumb" src="${esc(url)}" muted></video>` : `<div class="swatch" style="background:#0EA5E9;">视频</div>`}<span class="drop-replace" onclick="event.stopPropagation();pickFile('${target}')">更换</span>${metaPill}<div style="display:flex;align-items:center;gap:6px;width:100%;justify-content:space-between;"><span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(disp)}</span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();${clearFn}()">清除</button></div>`
+      ? `${url ? `<img class="drop-thumb" loading="lazy" src="${esc(tUrl)}" data-fallback-src="${esc(url)}" onerror="onThumbImgError(this)" />` : `<div class="swatch" style="background:#0EA5E9;">视频</div>`}<span class="drop-replace" onclick="event.stopPropagation();pickFile('${target}')">更换</span>${metaPill}<div style="display:flex;align-items:center;gap:6px;width:100%;justify-content:space-between;"><span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(disp)}</span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();${clearFn}()">清除</button></div>`
       : `<div style="font-weight:600;">${emptyTitle}</div><div class="sub">${emptySub}</div>`;
     ids.forEach(id => { const el = document.getElementById(id); if (el) { el.innerHTML = html; el.classList.toggle('filled', has); } });
   };
-  renderClipSlot(['bVidExtendDrop', 'pVidExtendDrop'], state.video.extendUrl, state.video.extendPath, state.video.extendName, state.video.extendMeta, 'vidExtend', 'clearVidExtend', '前续视频片段 (--extend)', '上传已有 MP4 / MOV 视频，无缝续写后续剧情与声音');
-  renderClipSlot(['bVidDubDrop', 'pVidDubDrop'], state.video.dubUrl, state.video.dubPath, state.video.dubName, state.video.dubMeta, 'vidDub', 'clearVidDub', '待配音原视频 (--dub)', '无损 -c:v copy 复用原视频画面，跳过 Video VAE 解码并合成 32kHz 立体声');
+  renderClipSlot(['bVidExtendDrop', 'pVidExtendDrop'], state.video.extendUrl, state.video.extendThumbUrl, state.video.extendPath, state.video.extendName, state.video.extendMeta, 'vidExtend', 'clearVidExtend', '前续视频片段 (--extend)', '上传已有 MP4 / MOV 视频，无缝续写后续剧情与声音');
+  renderClipSlot(['bVidDubDrop', 'pVidDubDrop'], state.video.dubUrl, state.video.dubThumbUrl, state.video.dubPath, state.video.dubName, state.video.dubMeta, 'vidDub', 'clearVidDub', '待配音原视频 (--dub)', '无损 -c:v copy 复用原视频画面，跳过 Video VAE 解码并合成 32kHz 立体声');
   renderShotsGlobalRefs();
   refreshCompatibilitySelects();
   updateStepSummaries();
@@ -1354,7 +1330,7 @@ export function renderVidMultiList() {
     const tag = it.media_type === 'video' ? `<Video ${++vIdx}>` : (it.media_type === 'audio' ? `<Audio ${++aIdx}>` : `<Picture ${++pIdx}>`);
     const isAud = it.media_type === 'audio';
     const isImg = !isAud && it.media_type !== 'video';
-    const thumb = it.media_type === 'image' ? `<img ${thumbAttrs(it.url, it.name)} />` : `<div class="swatch" style="background:${it.media_type === 'video' ? '#0EA5E9' : '#7C3AED'};">${it.media_type === 'video' ? '视频' : '音频'}</div>`;
+    const thumb = it.media_type === 'image' ? `<img ${thumbAttrs(it.url, it.name, it.thumbUrl)} />` : `<div class="swatch" style="background:${it.media_type === 'video' ? '#0EA5E9' : '#7C3AED'};">${it.media_type === 'video' ? '视频' : '音频'}</div>`;
     return `<div class="ref-chip" draggable="true" data-ref-group="vidMulti" data-ref-idx="${idx}" title="可拖动调整参考顺序">
       <div style="display:flex;align-items:center;gap:8px;min-width:0;"><span class="ref-drag-handle" data-i18n-skip>⋮⋮</span>${thumb}<span class="badge b-blue mono">${esc(tag)}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(it.name)}</span></div>
       <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
@@ -1808,7 +1784,7 @@ export function fillVidTemplate() {
 }
 
 registerActions({
-  setSwapEngine, updateSwapPinsHint, syncSwapField, setSwapCharType, updateSwapCustomPreview, resetSwapCustomPrompt, clearSwapMask, clearSwapRole, renderSwapDrops, renderSwapExtraList,
+  setSwapEngine, updateSwapPinsHint, syncSwapField, setSwapCharType, updateSwapCustomPreview, resetSwapCustomPrompt, clearSwapMask, clearSwapRole, renderSwapDrops, renderSwapExtraList, renderSwapExtras, syncSwapExtraRole, resolveSwapExtraRoles, renderSwapAiInputsSummary,
   aiAnalyzeSwap, aiPolishSwap, aiWatchSwapPrompt, detectSwapGuideCuts, fillSwapTemplate, updateVidRefmodVisibility, syncExtendField, clearVidExtend, clearVidDub, syncShotsFollowFirst,
   syncShotsSplitExport, _findSameFamilyLoraForRole, setShotsMode, setVidSubmode, alignSamplingForLora, onVideoCkptChange, onSwapCkptChange, onVideoDwdChange, markProCustom,
   computeSchedulerKnots, onSchedulerPresetChange, onShiftInput, onStepsInput, onKnotsInput, onCfgInput, onSamplerChange, onStepCacheChange, enforceManualFoolproofing,

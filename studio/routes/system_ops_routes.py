@@ -22,6 +22,7 @@ from studio.schemas import (
     McpConfigReq,
     McpFirewallReq,
     NewbieSetupReq,
+    NotifyTestReq,
     QuantizeReq,
     RefModBuildReq,
     SettingsReq,
@@ -29,6 +30,7 @@ from studio.schemas import (
     UpdateRollbackReq,
     UpdateSkipReq,
 )
+from studio.services.completion_notify import send_test_notification
 from studio.services.model_env_ops import (
     _build_mcp_status,
     _delete_refmod_file,
@@ -102,6 +104,12 @@ def api_setup_newbie(req: NewbieSetupReq) -> dict[str, Any]:
 @router.post("/api/settings")
 def api_save_settings(req: SettingsReq) -> dict[str, Any]:
     return save_settings_service(req)
+
+
+@router.post("/api/notify/test")
+def api_notify_test(kind: str = "", req: NotifyTestReq | None = None) -> dict[str, Any]:
+    eff_kind = (kind or (req.kind if req is not None else "") or "both").strip().lower()
+    return send_test_notification(kind=eff_kind)
 
 
 @router.get("/api/update/status")
@@ -245,6 +253,7 @@ __all__ = [
     "api_mcp_firewall",
     "api_mcp_rotate_token",
     "api_mcp_status",
+    "api_notify_test",
     "api_pick_folder",
     "api_quantize",
     "api_save_settings",

@@ -7,10 +7,11 @@ import {
   state, DEFAULT_STEP, SchemaMigrator, saveWorkspacePrefs,
 } from '../core/store-schema.js';
 import {
-  esc, numOr, toast, registerActions, _parseSizePairJs, getActiveCanvasSize,
+  esc, numOr, toast, registerActions, _parseSizePairJs, getActiveCanvasSize, buildThumbUrl,
 } from '../core/binding-actions.js';
 import {
   callApiJson, fetchWithAbort, showRunningTask, callStartTaskWatch,
+  renderAutoShutdownUi, applyAutoShutdownSnapshot,
 } from '../core/api-stream.js';
 import {
   openModal, closeModal, renderMcpSettings, syncUpdateMetaFromStatus,
@@ -30,7 +31,7 @@ import {
 } from './image-upscale.js';
 import {
   _shotBaseName, aiVideoPrompt, applyFieldHighlights, clearVidDub, clearVidExtend, drawSig,
-  enforceManualFoolproofing, isPika6Knots, onVidDurPreset, setSwapEngine, setVidSubmode, syncBeginnerRecipeSelect,
+  enforceManualFoolproofing, isPika6Knots, onVidDurPreset, resolveSwapExtraRoles, setSwapEngine, setVidSubmode, syncBeginnerRecipeSelect,
   syncExtendField, syncSwapField, syncVidField, toggleExpertOverride, updateBeginnerSyncBanner,
 } from './video-swap.js';
 import {
@@ -51,7 +52,7 @@ function _pqSetVal(id, v) {
 export async function loadStatus() {
   try {
     appStatus = await callApiJson('/api/status');
-    document.getElementById('verTag').textContent = 'v' + (appStatus.version || '0.5.0');
+    document.getElementById('verTag').textContent = 'v' + (appStatus.version || '0.5.1');
     const wasBooted = !!window._booted;
     const savedUiMode = appStatus.config?.user_ui_mode;
     if (savedUiMode && !wasBooted) mode = savedUiMode === 'pro' ? 'pro' : 'beginner';
@@ -74,6 +75,11 @@ export async function loadStatus() {
     if (appStatus.queue) {
       applyQueueSnapshot(appStatus.queue);
       if (appStatus.queue.completion_seq != null) lastSeenCompletionSeq = Number(appStatus.queue.completion_seq) || 0;
+    }
+    if (appStatus.auto_shutdown) {
+      applyAutoShutdownSnapshot(appStatus.auto_shutdown);
+    } else {
+      renderAutoShutdownUi();
     }
     if (appStatus.mcp) {
       mcpStatus = appStatus.mcp;
@@ -492,7 +498,9 @@ function _pqBuildSwapPayload(forSubmit = false) {
     keyframe_until: isRemake ? (state.swap.keyframeUntil ?? 0.9) : 0.9,
     ref_mask: isPro ? state.swap.maskPath : '',
     role_image: state.swap.rolePath || (forSubmit ? '' : (state.swap.refmods.length ? '' : '<role_image>')),
-    extra_ref_images: (!isPro && !isRemake) ? [] : state.swap.extraRefs.map(x => isRemake ? x.path : _formatRefWithModifiers(x)),
+    extra_ref_images: state.swap.extraRefs.map(x => isRemake ? x.path : _formatRefWithModifiers(x)),
+    extra_ref_roles: resolveSwapExtraRoles(state.swap.extraRefs),
+    swap_scene_note: String(state.swap.sceneNote || ''),
     refmods: _normalizeRefmodItems(state.swap.refmods),
     guide_video: state.swap.vidPath || (forSubmit ? '' : '<guide_video>'),
     role_desc: state.swap.roleDesc,
@@ -539,6 +547,10 @@ function _pqBuildSwapPayload(forSubmit = false) {
   };
   if (!forSubmit) body.clip_duration = clipDur;
   return body;
+}
+
+export function buildSwapPayload(forSubmit = false) {
+  return _pqBuildSwapPayload(forSubmit);
 }
 
 function _pqBuildUpscalePayload() {
@@ -1277,6 +1289,7 @@ export async function submitGeneration(skipWarningConfirm = false, queueMode = f
 export function openTaskDrawer(tab = 'queue') {
   const mask = document.getElementById('taskDrawerModal');
   if (mask) mask.classList.add('open');
+  renderAutoShutdownUi();
   switchTaskDrawerTab(tab);
   refreshQueueAndHistory();
 }
@@ -1298,6 +1311,7 @@ export function switchTaskDrawerTab(tab) {
 export function applyQueueSnapshot(snap) {
   if (!snap || typeof snap !== 'object') return;
   queueSnap = snap;
+  if (snap.auto_shutdown) applyAutoShutdownSnapshot(snap.auto_shutdown);
   syncGalleryForCompletedTask(snap);
   const totalQ = Number(snap.total_queued || 0);
   const histCnt = Number(snap.history_count || 0);
@@ -1531,9 +1545,7 @@ export function renderHistoryPane() {
     const isImgOut = /\.(png|jpe?g|webp)$/i.test(it.output_rel || it.output_name || it.result_url || '');
     const canLastFrame = st === 'done' && ['video', 'swap', 'upscale'].includes(it.kind) && !isImgOut && (it.output_rel || it.output_name);
     const thumbHtml = (st === 'done' && it.result_url)
-      ? ((it.kind === 'image' || (it.kind === 'upscale' && /\.(png|jpe?g|webp)$/i.test(it.output_name || it.result_url || '')))
-          ? `<a href="${esc(it.result_url)}" target="_blank" rel="noopener"><img class="td-thumb" src="${esc(it.result_url)}" loading="lazy" /></a>`
-          : `<video class="td-thumb" src="${esc(it.result_url)}" muted preload="metadata"></video>`)
+      ? `<a href="${esc(it.result_url)}" target="_blank" rel="noopener"><img class="td-thumb" loading="lazy" src="${esc(it.thumb_url || buildThumbUrl(it.result_url, '', 360))}" data-fallback-src="${esc(it.result_url)}" onerror="onThumbImgError(this)" /></a>`
       : '';
     const timeTxt = (it.finished_at || it.created_at || '').replace('T', ' ').slice(5, 16);
     const seedTxt = it.seed >= 0 ? `seed=${it.seed}` : '随机种子';
@@ -1651,5 +1663,6 @@ registerActions({
   debouncedLoadHistory, loadHistoryList, toggleHistorySelectAll, toggleHistorySelectOne,
   _historyParamsTableHtml, renderHistoryPane, rerunHistoryTask, handoffHistoryToUpscale,
   prefillFromHistory, deleteHistoryTask, deleteSelectedHistory, clearAllHistory,
+  buildSwapPayload,
 });
 Object.assign(globalThis, { FRONTEND_TASK_REGISTRY });

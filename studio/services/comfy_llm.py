@@ -62,9 +62,43 @@ def _snap_aspect(raw_aspect: str) -> str:
 
 
 def _snap_mp(raw_mp: float) -> str:
-    choices = [0.4, 0.5, 0.7, 0.98, 1.5, 2.0]
+    choices = [0.1, 0.4, 0.5, 0.7, 0.98, 1.5, 2.0]
     best = min(choices, key=lambda c: abs(c - raw_mp))
     return f"{best:g}"
+
+
+SWAP_EXTRA_REF_ROLE_DESCRIPTIONS: dict[str, str] = {
+    "outfit": "outfit, clothing, and wearable styling details for <Subject 1>",
+    "prop": "handheld or interactive prop/object details",
+    "bg": "background environment, set, and lighting reference",
+    "symbol": "graphic symbol, emblem, logo, or visual motif element",
+    "face": "supplementary facial/hair identity angle for <Subject 1>",
+    "other": "supplementary outfit/prop/scene details for <Subject 1>",
+}
+
+
+def describe_extra_ref_role(role: str) -> str:
+    """Maps a Swap `<Picture 2..7>` role key or custom label to an English prompt clause."""
+    cleaned = " ".join(str(role or "").replace("\r", " ").replace("\n", " ").split()).strip()
+    if not cleaned:
+        return SWAP_EXTRA_REF_ROLE_DESCRIPTIONS["other"]
+    key = cleaned.lower()
+    if key in SWAP_EXTRA_REF_ROLE_DESCRIPTIONS:
+        return SWAP_EXTRA_REF_ROLE_DESCRIPTIONS[key]
+    return f"supplementary reference ({cleaned[:80]})"
+
+
+def format_extra_ref_roles_prompt(
+    extra_count: int,
+    extra_ref_roles: list[str] | tuple[str, ...] | None = None,
+) -> list[str]:
+    """Formats `<Picture 2..7>` role definitions cleanly for Swap prompts and LLM rules."""
+    roles = list(extra_ref_roles or [])
+    count = max(0, int(extra_count or 0))
+    return [
+        f"<Picture {idx + 2}> provides {describe_extra_ref_role(roles[idx] if idx < len(roles) else '')}."
+        for idx in range(count)
+    ]
 
 
 def _parse_comfy_workflow_json(raw_json: str, models_dir: str = "", gpu_cc: int = 0) -> dict[str, Any]:
@@ -738,6 +772,8 @@ def _compose_six_section(
     keep_audio: bool = True,
     char_type: str = "realistic",
     is_turnaround: bool = False,
+    extra_ref_roles: list[str] | tuple[str, ...] | None = None,
+    swap_scene_note: str = "",
 ) -> str:
     """Programmatically assembles an official 6-section Ref2VA swap prompt from structured analysis."""
     desc_by_pic: dict[int, str] = {}
@@ -751,7 +787,8 @@ def _compose_six_section(
         d = _scrub_performer(str(item.get("desc") or "").strip())
         if d:
             desc_by_pic[idx] = d if d.endswith(".") else f"{d}."
-    n_cast = max([pic_count] + list(desc_by_pic.keys()))
+    has_aux_roles = extra_ref_roles is not None and pic_count > 1
+    n_cast = 1 if has_aux_roles else max([pic_count] + list(desc_by_pic.keys()))
     subs = [f"<Subject {i}>" for i in range(1, n_cast + 1)]
 
     style = _inline_phrase(_scrub_performer(str(an.get("style") or ""))) or "the same visual style as <Video 1>"
@@ -776,6 +813,16 @@ def _compose_six_section(
             f"Appearance is decided by <Picture {i}> alone: face, hair, skin, body proportions, garments and accessories "
             f"are rebuilt exclusively from <Picture {i}> across every frame.{prop_note}{turn_note}"
         )
+    if has_aux_roles:
+        roles_list = list(extra_ref_roles or [])
+        for idx in range(pic_count - 1):
+            pic_idx = idx + 2
+            role_txt = describe_extra_ref_role(roles_list[idx] if idx < len(roles_list) else "")
+            extra_desc = desc_by_pic.get(pic_idx)
+            out.append(
+                f"<Picture {pic_idx}> provides {role_txt}."
+                + (f" {extra_desc}" if extra_desc else "")
+            )
     out.append(
         "<Video 1> is the source reference video supplying motion and camera trajectory, in which performers are replaced by "
         + ", ".join(subs)
@@ -809,6 +856,7 @@ def _compose_six_section(
         if (keep_bg and scene)
         else ("the setting matches <Video 1>" if keep_bg else "the motion staging follows <Video 1>")
     )
+    scene_note_clean = " ".join((swap_scene_note or "").split()).strip()
     out.append(
         f"The target video features {style}. {', '.join(subs)} appear from the opening frame onwards, "
         f"consistent in wide shots and close-ups alike; {stage_txt}."
@@ -824,7 +872,8 @@ def _compose_six_section(
         ]
         body = ". ".join(x.rstrip(".") for x in segs if x) or "The performance follows <Video 1>"
         snd = str(sh.get("sound") or "").strip()
-        out.append(f"[Shot {idx}] {body}." + (f" {snd}" if snd else ""))
+        extra_note = f" Scene direction: {scene_note_clean.rstrip('.')}." if (idx == 1 and scene_note_clean) else ""
+        out.append(f"[Shot {idx}] {body}.{extra_note}" + (f" {snd}" if snd else ""))
     if keep_audio:
         out.append("The synchronized original audio of <Audio 1> continues uninterrupted.")
 
@@ -1089,27 +1138,51 @@ def run_swap_watch_prompt(req: SwapWatchReq) -> dict[str, Any]:
 
     role_path = ensure_fn(req.role_image)
     vid_path = ensure_fn(req.guide_video)
-    extra_paths = [ensure_fn(x) for x in req.extra_images[:6] if str(x).strip()]
+    raw_roles = list(getattr(req, "extra_ref_roles", None) or [])
+    extra_paths: list[Path] = []
+    extra_roles: list[str] = []
+    for idx, raw_img in enumerate(req.extra_images[:6]):
+        s_img = str(raw_img or "").strip()
+        if s_img:
+            extra_paths.append(ensure_fn(s_img))
+            extra_roles.append(str(raw_roles[idx]).strip() if idx < len(raw_roles) else "")
     pic_count = 1 + len(extra_paths)
 
     content: list[dict[str, Any]] = [
         {"type": "text", "text": "<Picture 1> (New replacement character reference):"},
         {"type": "image_url", "image_url": {"url": img_uri_fn(role_path, max_side=640)}},
     ]
-    for i, ep in enumerate(extra_paths, 2):
-        content.append({"type": "text", "text": f"<Picture {i}> (Supplementary character/outfit reference):"})
+    for i, (ep, role_tag) in enumerate(zip(extra_paths, extra_roles), 2):
+        role_desc_txt = describe_extra_ref_role(role_tag)
+        tag_badge = f" [{role_tag}]" if role_tag else ""
+        content.append({"type": "text", "text": f"<Picture {i}>{tag_badge} ({role_desc_txt}):"})
         content.append({"type": "image_url", "image_url": {"url": img_uri_fn(ep, max_side=640)}})
     content.append({"type": "text", "text": "<Video 1> sampled frame grid (chronological L->R top->bottom):"})
     content.append({"type": "image_url", "image_url": {"url": vid_uri_fn(vid_path)}})
-    if (req.notes or "").strip():
-        content.append({"type": "text", "text": f"Additional user notes: {req.notes.strip()}"})
+    scene_note = (getattr(req, "swap_scene_note", "") or "").strip()
+    user_notes = (req.notes or "").strip()
+    if scene_note:
+        content.append({"type": "text", "text": f"Pre-write scene/action/camera guidance: {scene_note}"})
+    if user_notes and user_notes != scene_note:
+        content.append({"type": "text", "text": f"Additional user notes: {user_notes}"})
+
+    extra_role_hint = ""
+    if extra_paths:
+        role_lines = [
+            f"<Picture {i}> role: {describe_extra_ref_role(r)}"
+            for i, r in enumerate(extra_roles, 2)
+        ]
+        extra_role_hint = " Auxiliary reference asset roles: " + "; ".join(role_lines) + "."
+    scene_hint = f' Follow the user scene/action/camera guidance: "{scene_note[:800]}".' if scene_note else ""
 
     style_mode = (req.prompt_style or "h3_6section").strip().lower()
     if style_mode == "h3_6section":
         sys_prompt = (
             "You analyze character-swap assets for MiniMax-H3 Ref2VA and return STRICT JSON only (no markdown fences).\n"
-            f"Images supplied: <Picture 1..{pic_count}> = replacement character(s); last image = <Video 1> sampled frame grid.\n"
-            "CRITICAL: Describe character appearance ONLY from <Picture N>, and NEVER describe the original source performer's appearance or clothing inside scene/shots.\n"
+            f"Images supplied: <Picture 1..{pic_count}> = replacement character & auxiliary reference assets; last image = <Video 1> sampled frame grid.\n"
+            + (f"{extra_role_hint.strip()}\n" if extra_role_hint else "")
+            + (f"{scene_hint.strip()}\n" if scene_hint else "")
+            + "CRITICAL: Describe character appearance ONLY from <Picture N>, and NEVER describe the original source performer's appearance or clothing inside scene/shots.\n"
             "Use positive wording only (avoid 'never/not/no/without').\n"
             'Return JSON with keys:\n'
             '- "char_type": "realistic" | "cartoon_3d" | "anime"\n'
@@ -1124,13 +1197,14 @@ def run_swap_watch_prompt(req: SwapWatchReq) -> dict[str, Any]:
         )
     else:
         multi_rule = (
-            f"You have <Picture 1..{pic_count}>."
+            f"You have <Picture 1..{pic_count}>.{extra_role_hint}"
             if pic_count > 1
             else "CRITICAL: Only ONE reference image <Picture 1> exists; describe only <Subject 1> / <Picture 1> and use ZERO <Picture 2> tags."
         )
         sys_prompt = (
             "Write a concise single-paragraph English prompt for MiniMax-H3 character swap. Use positive wording only.\n"
             + multi_rule
+            + (f"\n{scene_hint.strip()}" if scene_hint else "")
             + "\nOutput line 1 strictly as: META "
             + '{"char_type":"realistic|cartoon_3d|anime","is_turnaround":false,"target_desc":""}\n'
             + "Then blank line and ONE concise prompt starting with 'Replace ... in <Video 1> with the character from <Picture 1>, ...', "
@@ -1177,6 +1251,8 @@ def run_swap_watch_prompt(req: SwapWatchReq) -> dict[str, Any]:
             keep_audio=bool(req.keep_audio),
             char_type=meta_out["char_type"],
             is_turnaround=bool(meta_out["is_turnaround"]),
+            extra_ref_roles=extra_roles if extra_paths else None,
+            swap_scene_note=scene_note,
         )
     else:
         parsed_meta, clean_body = _split_watch_meta(raw_out)
@@ -1504,7 +1580,8 @@ def run_ai_write_prompt(req: AiWritePromptReq) -> dict[str, Any]:
 
 def run_polish_prompt(req: PolishPromptReq) -> dict[str, Any]:
     cfg = app_attr("load_config", load_config)()
-    text = req.raw_text.strip()
+    scene_note = (getattr(req, "swap_scene_note", "") or "").strip()
+    text = req.raw_text.strip() or (scene_note if req.mode in ("swap", "viggle_edit") else "")
     if not text:
         raise HTTPException(status_code=400, detail="请先输入画面或角色要点，再调用 AI 扩写")
     if not app_attr("_llm_configured", _llm_configured)(cfg):
@@ -1515,6 +1592,29 @@ def run_polish_prompt(req: PolishPromptReq) -> dict[str, Any]:
     sec_val = max(1.0, float(req.seconds or 5.0))
     eff_sec = app_attr("seconds_to_h3_frames", seconds_to_h3_frames)(sec_val) / 24.0
     req_beats = app_attr("_detect_requested_window_beats", _detect_requested_window_beats)(text, sec_val, req.window_beats)
+
+    roles_list = list(getattr(req, "extra_ref_roles", None) or [])
+    eff_extra_count = max(0, int(req.extra_ref_count or 0))
+    if eff_extra_count == 0 and any(str(r or "").strip() for r in roles_list):
+        eff_extra_count = max(idx + 1 for idx, r in enumerate(roles_list) if str(r or "").strip())
+    if eff_extra_count > 0:
+        role_clauses = [
+            f"<Picture {idx + 2}> ({describe_extra_ref_role(roles_list[idx] if idx < len(roles_list) else '')})"
+            for idx in range(eff_extra_count)
+        ]
+        swap_extra_hint = "Reference additional assets with exact roles: " + "; ".join(role_clauses) + ". "
+    else:
+        swap_extra_hint = ""
+    swap_scene_hint = (
+        f' Incorporate the user\'s pre-write scene/action/camera guidance: "{scene_note[:800]}".'
+        if scene_note
+        else ""
+    )
+    user_prompt_input = (
+        f"{text}\n\n[Scene/Action Guidance]: {scene_note}"
+        if (scene_note and req.mode in ("swap", "viggle_edit") and scene_note != text)
+        else text
+    )
 
     route = app_attr("resolve_h3_skill_route", resolve_h3_skill_route)(
         mode=req.mode,
@@ -1539,11 +1639,6 @@ def run_polish_prompt(req: PolishPromptReq) -> dict[str, Any]:
                 if req.is_turnaround
                 else ""
             )
-            extra_hint = (
-                f"Reference additional details from {', '.join(f'<Picture {i}>' for i in range(2, req.extra_ref_count + 2))}. "
-                if req.extra_ref_count > 0
-                else ""
-            )
             type_hint = {
                 "cartoon_3d": "The character is a 3D cartoon/chibi mascot: preserve original head-to-body ratio and compact cartoon proportions. ",
                 "anime": "The character is a stylized anime character: keep anime facial proportions, hair, outfit and shading. ",
@@ -1555,8 +1650,8 @@ def run_polish_prompt(req: PolishPromptReq) -> dict[str, Any]:
             )
             task_instruction = (
                 "Rewrite the user's character-swap draft into a complete MiniMax-H3 Ref2VA 6-section video-editing prompt. "
-                f"{type_hint}{turnaround_hint}{extra_hint}"
-                f"Replace {target_subject} in <Video 1> with <Subject 1> from <Picture 1>. {bg_clause}"
+                f"{type_hint}{turnaround_hint}{swap_extra_hint}"
+                f"Replace {target_subject} in <Video 1> with <Subject 1> from <Picture 1>. {bg_clause}{swap_scene_hint}"
             )
         elif route.h3_input_mode == "Ref2VA":
             task_instruction = (
@@ -1591,7 +1686,7 @@ def run_polish_prompt(req: PolishPromptReq) -> dict[str, Any]:
             route=route,
             task_instruction=task_instruction,
             runtime_rules=rules,
-            user_content=text,
+            user_content=user_prompt_input,
             eff_sec=eff_sec,
             req_beats=req_beats,
             timeout=90,
@@ -1619,11 +1714,6 @@ def run_polish_prompt(req: PolishPromptReq) -> dict[str, Any]:
             if req.is_turnaround
             else ""
         )
-        extra_hint = (
-            f"Reference additional details from {', '.join(f'<Picture {i}>' for i in range(2, req.extra_ref_count + 2))}. "
-            if req.extra_ref_count > 0
-            else ""
-        )
         type_hint = {
             "cartoon_3d": "The character is a 3D cartoon/chibi mascot: preserve original head-to-body ratio and compact cartoon proportions. ",
             "anime": "The character is a stylized anime character: keep anime facial proportions, hair, outfit and shading. ",
@@ -1635,19 +1725,14 @@ def run_polish_prompt(req: PolishPromptReq) -> dict[str, Any]:
         )
         sys_prompt = (
             "You are the official prompt engineer for sfumato-ai/tela character swap. "
-            f"{type_hint}{turnaround_hint}{extra_hint}"
-            f"Start with 'Replace {target_subject} in <Video 1> with the character from <Picture 1>', repeating the same actions. {bg_clause} Output ONLY the prompt."
+            f"{type_hint}{turnaround_hint}{swap_extra_hint}"
+            f"Start with 'Replace {target_subject} in <Video 1> with the character from <Picture 1>', repeating the same actions. {bg_clause}{swap_scene_hint} Output ONLY the prompt."
         )
     elif req.mode == "viggle_edit":
-        extra_hint = (
-            f"Reference additional details from {', '.join(f'<Picture {i}>' for i in range(2, req.extra_ref_count + 2))}. "
-            if req.extra_ref_count > 0
-            else ""
-        )
         sys_prompt = (
             "You are a video editing prompt engineer for Viggle Remake (sfumato-ai/tela). "
-            f"{extra_hint}Rewrite the user's video edit instruction into a clear, concise English instruction "
-            "describing the exact visual edit while preserving camera motion, lighting consistency, and any <Picture N> / <Video 1> tags. "
+            f"{swap_extra_hint}Rewrite the user's video edit instruction into a clear, concise English instruction "
+            f"describing the exact visual edit while preserving camera motion, lighting consistency, and any <Picture N> / <Video 1> tags.{swap_scene_hint} "
             "Output ONLY the prompt text with no markdown fences."
         )
     else:
@@ -1664,7 +1749,7 @@ def run_polish_prompt(req: PolishPromptReq) -> dict[str, Any]:
 
     payload: dict[str, Any] = {
         "model": model_name,
-        "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": text}],
+        "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_prompt_input}],
         "temperature": 0.35,
     }
     if req.mode == "image":
@@ -1688,6 +1773,7 @@ def run_polish_prompt(req: PolishPromptReq) -> dict[str, Any]:
 
 
 __all__ = [
+    "SWAP_EXTRA_REF_ROLE_DESCRIPTIONS",
     "_FRAME_LABEL_FONTS",
     "_PERF_LEAK_RE",
     "_VISION_MODEL_HINT",
@@ -1720,6 +1806,8 @@ __all__ = [
     "_split_watch_meta",
     "_video_frames_to_data_uri",
     "_vision_error",
+    "describe_extra_ref_role",
+    "format_extra_ref_roles_prompt",
     "run_ai_write_prompt",
     "run_analyze_media",
     "run_llm_models",

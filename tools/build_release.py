@@ -58,8 +58,11 @@ REQUIRED_IN_ZIP = (
     "studio/i18n.py",
     "studio/model_registry.py",
     "studio/bootstrap.ps1",
+    "studio/services/auto_shutdown.py",
+    "studio/services/completion_notify.py",
     "studio/static/index.html",
     "studio/static/favicon.svg",
+    "studio/static/video_done.wav",
     "studio/static/i18n.js",
     "studio/static/i18n.css",
     "studio/static/locales/zh-CN.json",
@@ -157,7 +160,13 @@ def build_zip(root: Path, output_path: Path | None = None) -> Path:
                 name.startswith(("bin/", "outputs/", ".git/"))
                 or "__pycache__" in name
                 or name.endswith((".zip", ".pyc"))
-                or name in ("studio_config.json", "studio_recipes.json", "studio_prompts.json", "studio_task_history.json")
+                or name in (
+                    "studio_config.json",
+                    "studio_recipes.json",
+                    "studio_prompts.json",
+                    "studio_task_history.json",
+                    "studio_gallery_stars.json",
+                )
             ):
                 raise RuntimeError(f"Forbidden runtime file leaked into release archive: {name}")
 

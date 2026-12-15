@@ -6,6 +6,26 @@ All notable changes to **Tela Studio** are documented in this file.
 
 ---
 
+## v0.5.1 (2026-12-15)
+
+### Boot Reliability, ES-Module MIME Hardening & Cache-Busting
+- **Windows Registry `.js` MIME Override & Boot Hardening (`studio/app.py`, `studio/static/index.html`, `studio/static/js/*`)**:
+  - Overrode Windows Registry `.js` `text/plain` MIME mappings so FastAPI `StaticFiles` always serves native ES modules as `application/javascript`.
+  - Added a direct `studio/app.py` `sys.path` guard, older-Chromium polyfills (`Object.hasOwn`, `Array.prototype.at`, `String.prototype.replaceAll`), `?v=0.5.1` cache-busted static asset URLs, resilient modal opening (`openModal` error boundary), and an 8-second boot diagnostic watchdog.
+
+### Stage Memory Optimization, Thumbnails, Auto-Shutdown & Workflow Polish
+- **Lightweight JPEG Thumbnail Cache & Stage Video VRAM Release ([PR #50](https://github.com/panxxpan/Tela-H3-Studio/pull/50), thanks [@pokedo0](https://github.com/pokedo0))**:
+  - Added `/api/thumb` on-demand JPEG thumbnail caching for gallery cards (`<img loading="lazy">` with zero `<video>` tiles) plus PiP-safe stage `<video>` decoder VRAM release and DOM node reuse.
+- **Auto-Shutdown, Unified Notifications, `0.1 MP` Draft, Gallery Starring & Stage Params Panel ([PR #52](https://github.com/panxxpan/Tela-H3-Studio/pull/52), [PR #51](https://github.com/panxxpan/Tela-H3-Studio/pull/51), thanks [@pokedo0](https://github.com/pokedo0), [@chenyufei434-glitch](https://github.com/chenyufei434-glitch))**:
+  - Added post-queue auto-shutdown (`studio/services/auto_shutdown.py`) with a live countdown banner and one-click cancel, plus unified Windows WinRT Toast notifications and a 3-note completion chime (`video_done.wav`, using `<audio silent="true"/>` to avoid system sound clashes).
+  - Added a `0.1 MP` fast video draft preset, gallery item starring with a `★ Starred Only` (`★ 仅看收藏`) filter, and a collapsible stage parameter details panel.
+- **Kohya LoRA Recognition, Extra Model Dirs & Searchable LoRA Dropdowns ([PR #47](https://github.com/panxxpan/Tela-H3-Studio/pull/47), [PR #48](https://github.com/panxxpan/Tela-H3-Studio/pull/48), [PR #49](https://github.com/panxxpan/Tela-H3-Studio/pull/49), thanks [@MarsSovereign](https://github.com/MarsSovereign))**:
+  - Added Kohya-format H3 LoRA recognition, explicit ComfyUI grouped `w4/w6` (`weight_s_rel`) text-encoder warning, flat `.safetensors` extra model directory support, searchable LoRA dropdown selectors, and decimal typing preservation (`0.`) in numeric inputs.
+- **Video Swap Multi-Image Upload, Role Tags & AI Input Manager ([Issue #53](https://github.com/panxxpan/Tela-H3-Studio/issues/53), thanks [@Jimmy9511](https://github.com/Jimmy9511))**:
+  - Added `<Picture 2..7>` drag-and-drop multi-image upload in Video Swap, per-image asset role tags (`outfit`, `prop`, `bg`, `symbol`, `face`, `other`, `custom`), and a pre-AI-write input manager with scene/shot notes.
+
+---
+
 ## v0.5.0 (2026-12-15)
 
 ### Full `sfumato-ai/tela v0.5.21` Kernel Adaptation (`BEST_TELA_VERSION = "0.5.21"`)

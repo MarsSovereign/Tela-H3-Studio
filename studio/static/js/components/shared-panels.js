@@ -15,6 +15,7 @@ import {
   invokeAction,
   getActiveCanvasSize,
   syncLayoutStickyOffsets,
+  releaseVideosIn,
 } from '../core/binding-actions.js';
 import { callApiJson } from '../core/api-stream.js';
 import { openModal } from '../modals/system-modals.js';
@@ -32,6 +33,298 @@ function _spFillKeep(id, html, fallback, skipDisabled = false) {
   if (prev && hasOpt(prev)) el.value = prev;
   else if (fallback != null && hasOpt(fallback)) el.value = fallback;
   else if (skipDisabled) el.value = el.options?.[0]?.value || '';
+  syncSearchSelect(el);
+}
+
+/* ================= SEARCHABLE LORA SELECT (.ss-*) ================= */
+
+const LORA_SELECT_IDS = ['bSwapLora', 'bVidLora', 'bImgLora', 'pvLora', 'pvLora2', 'psLora', 'piLora'];
+const _ssWrappers = new WeakMap();
+let _ssDocClickBound = false;
+
+export function syncSearchSelect(sel) {
+  const el = typeof sel === 'string' ? document.getElementById(sel) : sel;
+  if (!el) return;
+  const ctx = _ssWrappers.get(el);
+  if (ctx) ctx.sync(true);
+}
+
+export function syncAllSearchSelects() {
+  LORA_SELECT_IDS.forEach(id => syncSearchSelect(id));
+  if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+    document.querySelectorAll('select[data-ss-enhanced="1"]').forEach(el => syncSearchSelect(el));
+  }
+}
+
+function _ssCloseAll(exceptWrap = null) {
+  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+  document.querySelectorAll('.ss-wrap.open').forEach(w => {
+    if (w !== exceptWrap) {
+      w.classList.remove('open');
+      w.querySelector('.ss-btn')?.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
+
+export function enhanceSearchSelect(sel) {
+  if (!sel || typeof document === 'undefined' || typeof document.createElement !== 'function' || !sel.parentNode) {
+    return sel;
+  }
+  const existing = _ssWrappers.get(sel);
+  if (existing) {
+    existing.sync(true);
+    return sel;
+  }
+  if (!_ssDocClickBound && typeof document.addEventListener === 'function') {
+    _ssDocClickBound = true;
+    document.addEventListener('click', (e) => {
+      if (!e.target?.closest?.('.ss-wrap')) _ssCloseAll(null);
+    });
+  }
+
+  const wrap = document.createElement('div');
+  wrap.className = 'ss-wrap';
+  sel.parentNode.insertBefore(wrap, sel);
+  wrap.appendChild(sel);
+  sel.classList.add('ss-native-hidden');
+  sel.tabIndex = -1;
+  sel.setAttribute('aria-hidden', 'true');
+  if (sel.dataset) sel.dataset.ssEnhanced = '1';
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'ss-btn';
+  btn.setAttribute('aria-haspopup', 'listbox');
+  btn.setAttribute('aria-expanded', 'false');
+  const btnTxt = document.createElement('span');
+  btnTxt.className = 'ss-btn-txt';
+  btnTxt.setAttribute('data-i18n-skip', '');
+  const caret = document.createElement('span');
+  caret.className = 'ss-btn-caret';
+  caret.setAttribute('data-i18n-skip', '');
+  caret.textContent = '▾';
+  btn.appendChild(btnTxt);
+  btn.appendChild(caret);
+
+  const menu = document.createElement('div');
+  menu.className = 'ss-menu';
+  menu.setAttribute('role', 'listbox');
+
+  const search = document.createElement('input');
+  search.type = 'text';
+  search.className = 'ss-search';
+  search.placeholder = '搜索...';
+  search.autocomplete = 'off';
+
+  const list = document.createElement('div');
+  list.className = 'ss-list';
+
+  menu.appendChild(search);
+  menu.appendChild(list);
+  wrap.appendChild(btn);
+  wrap.appendChild(menu);
+
+  let enabledOpts = [];
+  let kbIdx = -1;
+
+  const updateKbHighlight = () => {
+    enabledOpts.forEach((b, idx) => b.classList.toggle('kb', idx === kbIdx));
+    if (kbIdx >= 0 && enabledOpts[kbIdx]?.scrollIntoView) {
+      enabledOpts[kbIdx].scrollIntoView({ block: 'nearest' });
+    }
+  };
+
+  const syncLabel = () => {
+    const opts = [...(sel.options || [])];
+    const active = sel.selectedOptions?.[0] || opts.find(o => o.value === sel.value) || opts[0];
+    btnTxt.textContent = active ? active.textContent : (sel.value || '');
+    btn.title = btnTxt.textContent;
+    btn.disabled = !!sel.disabled;
+    list.querySelectorAll('.ss-opt').forEach(b => {
+      b.classList.toggle('sel', b.dataset.val === sel.value);
+    });
+  };
+
+  const chooseOption = (val) => {
+    sel.value = val;
+    try {
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    } catch {}
+    syncLabel();
+    wrap.classList.remove('open');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.focus();
+  };
+
+  const buildList = (query = '') => {
+    const terms = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+    list.innerHTML = '';
+    enabledOpts = [];
+
+    const makeOptBtn = (opt) => {
+      const ob = document.createElement('button');
+      ob.type = 'button';
+      ob.className = 'ss-opt';
+      if (opt.value === sel.value) ob.classList.add('sel');
+      ob.disabled = !!opt.disabled;
+      ob.dataset.val = opt.value;
+      ob.setAttribute('role', 'option');
+      ob.setAttribute('data-i18n-skip', '');
+      ob.textContent = opt.textContent;
+      ob.title = opt.textContent;
+      if (!ob.disabled) {
+        ob.addEventListener('click', () => chooseOption(opt.value));
+        enabledOpts.push(ob);
+      }
+      return ob;
+    };
+
+    const matchesTerms = (opt, grpLabel = '') => {
+      if (!terms.length) return true;
+      const hay = `${opt.textContent || ''} ${opt.value || ''} ${grpLabel || ''}`.toLowerCase();
+      return terms.every(t => hay.includes(t));
+    };
+
+    const children = [...(sel.children || [])];
+    if (children.length) {
+      children.forEach(ch => {
+        if (ch.tagName === 'OPTGROUP') {
+          const grpLabel = ch.label || '';
+          const matched = [...(ch.children || [])].filter(o => o.tagName === 'OPTION' && matchesTerms(o, grpLabel));
+          if (matched.length) {
+            const grpEl = document.createElement('div');
+            grpEl.className = 'ss-grp';
+            grpEl.setAttribute('data-i18n-skip', '');
+            grpEl.textContent = grpLabel;
+            list.appendChild(grpEl);
+            matched.forEach(o => list.appendChild(makeOptBtn(o)));
+          }
+        } else if (ch.tagName === 'OPTION' && matchesTerms(ch, '')) {
+          list.appendChild(makeOptBtn(ch));
+        }
+      });
+    } else {
+      [...(sel.options || [])].filter(o => matchesTerms(o, '')).forEach(o => list.appendChild(makeOptBtn(o)));
+    }
+
+    if (!list.children.length) {
+      const empty = document.createElement('div');
+      empty.className = 'ss-empty';
+      empty.textContent = '无匹配项';
+      list.appendChild(empty);
+      kbIdx = -1;
+      return;
+    }
+
+    const selIdx = enabledOpts.findIndex(b => b.classList.contains('sel'));
+    kbIdx = selIdx >= 0 ? selIdx : (enabledOpts.length ? 0 : -1);
+    updateKbHighlight();
+  };
+
+  const openMenu = () => {
+    if (sel.disabled) return;
+    _ssCloseAll(wrap);
+    wrap.classList.add('open');
+    btn.setAttribute('aria-expanded', 'true');
+    search.value = '';
+    buildList('');
+    const focusSearch = () => search.focus();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focusSearch);
+    else focusSearch();
+  };
+
+  const closeMenu = (refocus = false) => {
+    wrap.classList.remove('open');
+    btn.setAttribute('aria-expanded', 'false');
+    if (refocus) btn.focus();
+  };
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation?.();
+    if (wrap.classList.contains('open')) closeMenu(false);
+    else openMenu();
+  });
+
+  btn.addEventListener('keydown', (e) => {
+    if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) {
+      e.preventDefault();
+      openMenu();
+    }
+  });
+
+  search.addEventListener('input', () => {
+    buildList(search.value);
+  });
+
+  search.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (enabledOpts.length) {
+        kbIdx = (kbIdx + 1) % enabledOpts.length;
+        updateKbHighlight();
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (enabledOpts.length) {
+        kbIdx = (kbIdx - 1 + enabledOpts.length) % enabledOpts.length;
+        updateKbHighlight();
+      }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const target = enabledOpts[kbIdx] || enabledOpts[0];
+      if (target) chooseOption(target.dataset.val);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeMenu(true);
+    }
+  });
+
+  sel.addEventListener('change', () => syncLabel());
+
+  if (typeof HTMLSelectElement !== 'undefined' && sel instanceof HTMLSelectElement) {
+    const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+    if (desc?.get && desc?.set) {
+      try {
+        Object.defineProperty(sel, 'value', {
+          configurable: true,
+          get() { return desc.get.call(this); },
+          set(v) {
+            desc.set.call(this, v);
+            syncLabel();
+          },
+        });
+      } catch {}
+    }
+  }
+
+  let obs = null;
+  if (typeof MutationObserver === 'function') {
+    obs = new MutationObserver(() => {
+      syncLabel();
+      if (wrap.classList.contains('open')) buildList(search.value);
+    });
+    try {
+      obs.observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+    } catch {}
+  }
+
+  const ctx = {
+    wrap,
+    sync: (rebuild = false) => {
+      syncLabel();
+      if (rebuild && wrap.classList.contains('open')) buildList(search.value);
+    },
+  };
+  _ssWrappers.set(sel, ctx);
+  syncLabel();
+  return sel;
+}
+
+export function initSearchableLoraSelects() {
+  LORA_SELECT_IDS.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) enhanceSearchSelect(el);
+  });
 }
 
 /* ================= HARDWARE CHIP & MODEL/LORA/REFMOD SELECTORS ================= */
@@ -271,7 +564,7 @@ function _upstreamRenderExtraLoras(kind) {
     const strVal = item?.strength != null ? item.strength : 0.8;
     return `
       <div style="display:flex;gap:5px;align-items:center;">
-        <select style="flex:1;" onchange="updateExtraLora('${kind}',${idx},'file',this.value)">${optsHtml}</select>
+        <select class="extra-lora-file-sel" style="flex:1;" onchange="updateExtraLora('${kind}',${idx},'file',this.value)">${optsHtml}</select>
         <input type="number" class="mono" value="${esc(strVal)}" step="0.1" min="0" max="2.0" style="width:58px;" title="LoRA 强度" oninput="updateExtraLora('${kind}',${idx},'strength',this.value)" />
         <select style="width:82px;" title="LoRA 挂载模式" onchange="updateExtraLora('${kind}',${idx},'mode',this.value)">
           <option value="auto"${curMode === 'auto' ? ' selected' : ''}>auto</option>
@@ -282,6 +575,7 @@ function _upstreamRenderExtraLoras(kind) {
         <button type="button" class="btn btn-sm" onclick="removeExtraLora('${kind}',${idx})" title="移除此 LoRA">×</button>
       </div>`;
   }).join('');
+  box.querySelectorAll?.('select.extra-lora-file-sel').forEach(enhanceSearchSelect);
 }
 
 export function addExtraLora(kind, item = null) {
@@ -300,8 +594,11 @@ export function addExtraLora(kind, item = null) {
 export function updateExtraLora(kind, idx, field, val) {
   const row = state[kind]?.extraLoras?.[idx];
   if (!row) return;
-  if (field === 'strength') row.strength = Math.max(0, Math.min(2, numOr(val, 0.8)));
-  else if (field === 'mode') row.mode = String(val || 'auto');
+  if (field === 'strength') {
+    const raw = String(val ?? '').trim();
+    if (raw === '' || raw.endsWith('.') || raw === '-') return;
+    row.strength = Math.max(0, Math.min(2, numOr(raw, 0.8)));
+  } else if (field === 'mode') row.mode = String(val || 'auto');
   else row.file = String(val || '');
   if (kind === 'video') invokeAction('markProCustom');
   invokeAction('schedulePreview');
@@ -426,6 +723,7 @@ function _upstreamRefreshCompatibilitySelects() {
   ));
 
   invokeAction('enforceManualFoolproofing');
+  syncAllSearchSelects();
 }
 
 export function updateImgEngineBadge() {
@@ -479,9 +777,21 @@ export function updateImgEngineBadge() {
 export function mountStage() {
   const host = document.getElementById(mode === 'beginner' ? 'begStageHost' : 'proStageHost');
   const other = document.getElementById(mode === 'beginner' ? 'proStageHost' : 'begStageHost');
-  other.innerHTML = '';
-  host.innerHTML = document.getElementById('tplStage').innerHTML;
-  ['swap', 'video', 'image', 'upscale'].forEach(k => document.getElementById('st-' + k)?.classList.toggle('hidden', k !== task));
+  if (other && other.innerHTML) {
+    releaseVideosIn(other);
+    other.innerHTML = '';
+  }
+  const hasStage = !!(host && typeof host.querySelector === 'function' && host.querySelector('#st-swap'));
+  if (hasStage) {
+    ['swap', 'video', 'image', 'upscale'].forEach(k => document.getElementById('st-' + k)?.classList?.toggle('hidden', k !== task));
+    invokeAction('releaseStageVideos', task);
+    invokeAction('renderActiveStage');
+    invokeAction('renderGallery');
+    return;
+  }
+  const tpl = document.getElementById('tplStage');
+  if (host && tpl) host.innerHTML = tpl.innerHTML;
+  ['swap', 'video', 'image', 'upscale'].forEach(k => document.getElementById('st-' + k)?.classList?.toggle('hidden', k !== task));
   invokeAction('renderActiveStage');
   invokeAction('renderGallery');
 }
@@ -1268,4 +1578,8 @@ registerActions({
   onWinModeChange,
   refreshOom,
   autoFixOom,
+  enhanceSearchSelect,
+  initSearchableLoraSelects,
+  syncSearchSelect,
+  syncAllSearchSelects,
 });

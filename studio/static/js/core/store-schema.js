@@ -3,6 +3,7 @@
  * ========================================================================== */
 
 export const VIDEO_SIZES = {
+  '0.1':  { '16:9':'448x256',  '21:9':'512x224', '9:16':'256x448',  '4:3':'384x288',  '3:4':'288x384',  '1:1':'320x320' },
   '0.38': { '16:9':'832x480',  '21:9':'928x416',  '9:16':'480x832',  '4:3':'704x544',  '3:4':'544x704',  '1:1':'608x608' },
   '0.4':  { '16:9':'832x480',  '21:9':'960x416',  '9:16':'480x832',  '4:3':'736x544',  '3:4':'544x736',  '1:1':'640x640' },
   '0.5':  { '16:9':'928x544',  '21:9':'1088x448', '9:16':'544x928',  '4:3':'832x608',  '3:4':'608x832',  '1:1':'704x704' },
@@ -58,7 +59,7 @@ export const state = {
     pins: '', keyframeUntil: 0.9,
     target: '', roleDesc: '', charType: 'realistic', isTurnaround: false, blurMode: 'none',
     aspect: 'auto', mp: '0.98', customW: 736, customH: 1312, durMode: 'preview_5s', startSec: 0,
-    lora: 'auto', loraStr: 1.0, extraLoras: [], customPrompt: '',
+    lora: 'auto', loraStr: 1.0, extraLoras: [], customPrompt: '', sceneNote: '',
     sparkReblockReuse: 'on',
     upscaleMode: 'off',
     upscaler: 'off', upscalerScale: 2, upscalerQuant: 'int8',
@@ -156,6 +157,10 @@ const MUTABLE_STORE_DEFAULTS = {
   promptBank: () => ({ temp: [], saved: [] }),
   galleryItems: () => [],
   galPageByTask: () => ({ swap: 1, video: 1, image: 1, upscale: 1 }),
+  galStarredOnly: () => false,
+  autoShutdownSnap: () => ({ enabled: false, delay_sec: 180, countdown_active: false, remaining_sec: 0, shutdown_at_epoch: null, reason: '' }),
+  _autoShutdownTimer: () => null,
+  _shutdownPromptedOnce: () => false,
   activeStageItem: () => null,
   mode: () => 'beginner',
   task: () => 'swap',

@@ -28,11 +28,15 @@ function _getI18n() {
 }
 
 export function openModal(id) {
-  if (id === 'modelsModal') renderModelManager();
-  if (id === 'settingsModal') fillSettingsModal();
-  if (id === 'updateModal') {
-    renderUpdateModal();
-    if (!store.updateInfo?.checked_at && !store.updateChecking) checkStudioUpdate(false, { silent: true });
+  try {
+    if (id === 'modelsModal') renderModelManager();
+    if (id === 'settingsModal') fillSettingsModal();
+    if (id === 'updateModal') {
+      renderUpdateModal();
+      if (!store.updateInfo?.checked_at && !store.updateChecking) checkStudioUpdate(false, { silent: true });
+    }
+  } catch (err) {
+    console.error('[openModal]', id, err);
   }
   document.getElementById(id)?.classList?.add('open');
 }
@@ -672,7 +676,7 @@ export const runStorageDeduplicate = runStorageDedup;
 
 export function normalizeModelDownloadSource(rawVal) {
   const v = String(rawVal || 'auto').trim().toLowerCase();
-  return Object.hasOwn(MODEL_DOWNLOAD_SOURCE_NAMES, v) ? v : 'auto';
+  return Object.prototype.hasOwnProperty.call(MODEL_DOWNLOAD_SOURCE_NAMES, v) ? v : 'auto';
 }
 
 export function syncModelDownloadSourceSelects(rawVal) {
@@ -1174,7 +1178,7 @@ export function syncUpdateMetaFromStatus() {
     store.updateInfo = {
       ok: null,
       status: 'idle',
-      current_version: u.current_version || store.appStatus.version || '0.5.0',
+      current_version: u.current_version || store.appStatus.version || '0.5.1',
       latest_version: '',
       update_available: false,
       git_managed: !!u.git_managed,
@@ -1226,7 +1230,7 @@ export function openUpdateModal() { openModal('updateModal'); }
 export function renderUpdateModal() {
   const info = store.updateInfo || {};
   const localMeta = store.appStatus?.update || {};
-  const curVer = info.current_version || localMeta.current_version || store.appStatus?.version || '0.5.0';
+  const curVer = info.current_version || localMeta.current_version || store.appStatus?.version || '0.5.1';
   const latVer = info.latest_version || '';
   const avail = !!info.update_available;
   const skipped = !!info.skipped;

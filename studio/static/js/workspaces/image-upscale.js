@@ -11,11 +11,13 @@ import {
   invokeAction,
   getActiveCanvasSize,
   _refreshCustomSizeUi,
+  buildThumbUrl,
 } from '../core/binding-actions.js';
 import { callApiJson } from '../core/api-stream.js';
 import {
   _refreshChainedUpscaleUi,
   refreshCompatibilitySelects,
+  syncSearchSelect,
   updateImgEngineBadge,
   updateStepSummaries,
 } from '../components/shared-panels.js';
@@ -25,14 +27,6 @@ import {
   captureDraftPrompt,
   thumbAttrs,
 } from '../components/media-prompt.js';
-
-// Local: never write back into the number box being typed in (mars-local.js); plain write when it isn't loaded.
-function _lxMirrorNum(id, val) {
-  if (globalThis._mirrorNumInput) return globalThis._mirrorNumInput(id, val);
-  const el = document.getElementById(id);
-  if (el) el.value = val;
-}
-
 
 function _iuGetI18n() {
   return typeof I18n !== 'undefined' ? I18n : globalThis.I18n;
@@ -60,9 +54,19 @@ export function syncImgField(field, val) {
     state.image.lora = val;
     document.getElementById('bImgLora').value = val;
     document.getElementById('piLora').value = val;
+    syncSearchSelect('bImgLora');
+    syncSearchSelect('piLora');
     document.getElementById('bImgLoraStr').classList.toggle('hidden', val === 'none');
   }
-  if (field === 'loraStr') { state.image.loraStr = numOr(val, 0.8); _lxMirrorNum('bImgLoraStr', val); _lxMirrorNum('piLoraStr', val); }  // Local
+  if (field === 'loraStr') {
+    const raw = String(val ?? '').trim();
+    if (raw === '' || raw.endsWith('.') || raw === '-') return;
+    state.image.loraStr = numOr(raw, 0.8);
+    const bEl = document.getElementById('bImgLoraStr');
+    const pEl = document.getElementById('piLoraStr');
+    if (bEl && document.activeElement !== bEl) bEl.value = val;
+    if (pEl && document.activeElement !== pEl) pEl.value = val;
+  }
   if (field === 'colorMatch') {
     const cm = val === 'reinhard' ? 'reinhard' : 'off';
     state.image.colorMatch = cm;
@@ -86,7 +90,7 @@ export function renderImgRefList() {
     <div class="ref-chip" draggable="true" data-ref-group="imgRef" data-ref-idx="${i}" title="可拖动调整参考顺序">
       <div style="display:flex;align-items:center;gap:8px;min-width:0;">
         <span class="ref-drag-handle" data-i18n-skip>⋮⋮</span>
-        <img ${thumbAttrs(x.url, x.name)} /><span class="badge b-blue mono">&lt;Picture ${i + 1}&gt;</span>
+        <img ${thumbAttrs(x.url, x.name, x.thumbUrl)} /><span class="badge b-blue mono">&lt;Picture ${i + 1}&gt;</span>
         <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(x.name)}</span>
       </div>
       <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
@@ -133,11 +137,13 @@ export function renderInpaintDrops(kind) {
   const isVid = kind === 'video';
   const cIds = isVid ? ['bVidCanvasDrop', 'pVidCanvasDrop'] : ['bImgCanvasDrop', 'pImgCanvasDrop'];
   const mIds = isVid ? ['bVidMaskDrop', 'pVidMaskDrop'] : ['bImgMaskDrop', 'pImgMaskDrop'];
+  const cThumb = st.canvasThumbUrl || buildThumbUrl(st.canvasUrl, '', 360);
+  const mThumb = st.maskThumbUrl || buildThumbUrl(st.maskUrl, '', 360);
   const cHtml = st.canvasUrl
-    ? `${isVid && st.canvasName.match(/\.(mp4|mov|mkv|webm)$/i) ? `<video class="drop-thumb" src="${esc(st.canvasUrl)}" muted></video>` : `<img class="drop-thumb" ${thumbAttrs(st.canvasUrl, st.canvasName)} />`}<span class="drop-replace" onclick="event.stopPropagation();pickFile('${isVid ? 'vidCanvas' : 'imgCanvas'}')">更换</span><div style="display:flex;gap:6px;width:100%;justify-content:space-between;align-items:center;"><span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(st.canvasName)}</span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();state['${kind}'].canvasPath='';state['${kind}'].canvasUrl='';state['${kind}'].canvasName='';renderInpaintDrops('${kind}');schedulePreview()">清除</button></div>`
+    ? `${isVid && st.canvasName.match(/\.(mp4|mov|mkv|webm)$/i) ? `<img class="drop-thumb" loading="lazy" src="${esc(cThumb)}" data-fallback-src="${esc(st.canvasUrl)}" onerror="onThumbImgError(this)" />` : `<img class="drop-thumb" ${thumbAttrs(st.canvasUrl, st.canvasName, cThumb)} />`}<span class="drop-replace" onclick="event.stopPropagation();pickFile('${isVid ? 'vidCanvas' : 'imgCanvas'}')">更换</span><div style="display:flex;gap:6px;width:100%;justify-content:space-between;align-items:center;"><span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(st.canvasName)}</span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();state['${kind}'].canvasPath='';state['${kind}'].canvasUrl='';state['${kind}'].canvasThumbUrl='';state['${kind}'].canvasName='';renderInpaintDrops('${kind}');schedulePreview()">清除</button></div>`
     : `<div style="font-weight:600;">${isVid ? '原视频底板 (--canvas)' : '待修改底图 (--canvas)'}</div><div class="sub">${isVid ? '自动保留原视频音轨' : 'PNG / JPG'}</div>`;
   const mHtml = st.maskUrl
-    ? `${st.maskName.match(/\.(mp4|mov|mkv|webm)$/i) ? `<video class="drop-thumb" src="${esc(st.maskUrl)}" muted></video>` : `<img class="drop-thumb" ${thumbAttrs(st.maskUrl, st.maskName)} />`}<span class="drop-replace" onclick="event.stopPropagation();pickFile('${isVid ? 'vidMask' : 'imgMask'}')">更换</span><div style="display:flex;gap:6px;width:100%;justify-content:space-between;align-items:center;"><span style="font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(st.maskName)}</span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();state['${kind}'].maskPath='';state['${kind}'].maskUrl='';state['${kind}'].maskName='';renderInpaintDrops('${kind}');schedulePreview()">清除</button></div>`
+    ? `${st.maskName.match(/\.(mp4|mov|mkv|webm)$/i) ? `<img class="drop-thumb" loading="lazy" src="${esc(mThumb)}" data-fallback-src="${esc(st.maskUrl)}" onerror="onThumbImgError(this)" />` : `<img class="drop-thumb" ${thumbAttrs(st.maskUrl, st.maskName, mThumb)} />`}<span class="drop-replace" onclick="event.stopPropagation();pickFile('${isVid ? 'vidMask' : 'imgMask'}')">更换</span><div style="display:flex;gap:6px;width:100%;justify-content:space-between;align-items:center;"><span style="font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(st.maskName)}</span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();state['${kind}'].maskPath='';state['${kind}'].maskUrl='';state['${kind}'].maskThumbUrl='';state['${kind}'].maskName='';renderInpaintDrops('${kind}');schedulePreview()">清除</button></div>`
     : `<div style="font-weight:600;">黑白遮罩 (--mask)</div><div class="sub">白=重绘 · 黑=保留</div>`;
   cIds.forEach(id => { const el = document.getElementById(id); if (el) { el.innerHTML = cHtml; el.classList.toggle('filled', !!st.canvasUrl); } });
   mIds.forEach(id => { const el = document.getElementById(id); if (el) { el.innerHTML = mHtml; el.classList.toggle('filled', !!st.maskUrl); } });
@@ -241,8 +247,9 @@ export function renderUpscaleDrops() {
   const u = state.upscale;
   const isVid = u.inputMediaType === 'video' || /\.(mp4|mov|mkv|webm|avi)$/i.test(u.inputName || '');
   const metaTxt = (u.inputMeta?.width && u.inputMeta?.height) ? `${u.inputMeta.width}×${u.inputMeta.height}` : '';
+  const uThumb = u.inputThumbUrl || buildThumbUrl(u.inputUrl, '', 360);
   const html = u.inputUrl
-    ? `${isVid ? `<video class="drop-thumb" src="${esc(u.inputUrl)}" muted></video>` : `<img class="drop-thumb" ${thumbAttrs(u.inputUrl, u.inputName)} />`}<span class="drop-replace" onclick="event.stopPropagation();pickFile('upscaleInput')">更换</span>${metaTxt ? `<span class="drop-meta-pill">${metaTxt}</span>` : ''}<div style="display:flex;align-items:center;gap:6px;width:100%;justify-content:space-between;"><span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(u.inputName)}</span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();clearUpscaleInput()">清除</button></div>`
+    ? `${isVid ? `<img class="drop-thumb" loading="lazy" src="${esc(uThumb)}" data-fallback-src="${esc(u.inputUrl)}" onerror="onThumbImgError(this)" />` : `<img class="drop-thumb" ${thumbAttrs(u.inputUrl, u.inputName, uThumb)} />`}<span class="drop-replace" onclick="event.stopPropagation();pickFile('upscaleInput')">更换</span>${metaTxt ? `<span class="drop-meta-pill">${metaTxt}</span>` : ''}<div style="display:flex;align-items:center;gap:6px;width:100%;justify-content:space-between;"><span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(u.inputName)}</span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();clearUpscaleInput()">清除</button></div>`
     : `<div style="font-size:13px;font-weight:600;">拖入 MP4 / MOV 视频或 PNG / JPG 图片</div><div class="sub">原生 RelayVSR / SeedVR2（自动保留原片 FPS 与音轨）</div>`;
   ['bUpDrop', 'pUpDrop'].forEach(id => {
     const el = document.getElementById(id);

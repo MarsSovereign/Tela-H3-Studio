@@ -27,6 +27,8 @@ import {
   setMode,
   setTask,
   renderProRail,
+  initSearchableLoraSelects,
+  syncAllSearchSelects,
 } from './components/shared-panels.js';
 import {
   loadPromptBank,
@@ -42,7 +44,7 @@ import {
   syncSwapField,
   setShotsMode,
 } from './workspaces/video-swap.js';
-import { loadGallery } from './components/stage-gallery.js';
+import { loadGallery, pauseAllStageVideos, releaseStageVideos } from './components/stage-gallery.js';
 import {
   loadStatus,
   loadRecipes,
@@ -52,18 +54,24 @@ import {
 export async function bootStudioApp() {
   if (globalThis._studioBootStarted) return;
   globalThis._studioBootStarted = true;
+  if (globalThis._studioBootWatchdog) {
+    clearTimeout(globalThis._studioBootWatchdog);
+    globalThis._studioBootWatchdog = null;
+  }
   syncThemeControls();
   try {
     window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => {
       if (getThemePref() === 'auto') syncThemeControls('auto');
     });
   } catch {}
+  initActionDelegation();
+  initModalHost();
   const i18nReady = (typeof window !== 'undefined' && window.I18n)
     ? window.I18n.ready
     : (typeof I18n !== 'undefined' ? I18n.ready : null);
-  if (i18nReady) await i18nReady;
-  initActionDelegation();
-  initModalHost();
+  if (i18nReady) {
+    try { await Promise.race([i18nReady, new Promise(r => setTimeout(r, 2500))]); } catch {}
+  }
   initHwDock();
   initLayoutStickyObserver();
   bindTermScrollListener();
@@ -77,11 +85,13 @@ export async function bootStudioApp() {
   bindDropZones();
   setShotsMode('frames', { silent: true });
   mountStage();
+  initSearchableLoraSelects();
   setMode(store.mode, false);
   setTask(store.task);
   if (store.mode === 'pro') renderProRail();
   await Promise.all([loadStatus(), loadRecipes(), loadPromptBank(), loadGallery()]);
   restoreWorkspacePrefs();
+  syncAllSearchSelects();
   store._workspacePrefsReady = true;
   schedulePreview(true);
   syncLayoutStickyOffsets();
@@ -102,8 +112,15 @@ registerActions({
 
 if (typeof window !== 'undefined') {
   window.addEventListener?.('beforeunload', () => { saveWorkspacePrefs(true); });
+  window.addEventListener?.('pagehide', () => { releaseStageVideos(''); });
 }
 if (typeof document !== 'undefined') {
+  document.addEventListener?.('visibilitychange', () => {
+    if (document.hidden) {
+      pauseAllStageVideos();
+      releaseStageVideos(store.task);
+    }
+  });
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', bootStudioApp);
   } else if (document.readyState === 'interactive' || document.readyState === 'complete') {

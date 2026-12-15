@@ -14,7 +14,7 @@ import time
 from typing import Any
 import uuid
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 
 from studio.compilers.media_grid import validate_knots_csv
@@ -38,21 +38,26 @@ from studio.schemas import (
     ComfyParseReq,
     DeleteGalleryReq,
     DetectCutsReq,
+    GalleryStarReq,
     PreviewCmdReq,
     PromptItemReq,
     SaveRecipeReq,
     StorageDedupReq,
 )
+from studio.services.auto_shutdown import AUTO_SHUTDOWN
 from studio.services.comfy_llm import _parse_comfy_workflow_json
+from studio.services.completion_notify import COMPLETION_NOTIFY
 from studio.services.media_gallery import (
     _preview_render_plan,
     _scan_duplicate_storage,
     deduplicate_storage_service,
     delete_gallery_item,
     detect_video_cuts_service,
+    generate_media_thumbnail_service,
     get_hw_telemetry,
     get_studio_status,
     list_gallery_items,
+    toggle_gallery_star_service,
     upload_media_file,
 )
 
@@ -101,6 +106,8 @@ def api_preview_cmd(req: PreviewCmdReq) -> dict[str, Any]:
 def api_task_state() -> dict[str, Any]:
     tasks = app_attr("TASKS", None)
     queue_ctrl = app_attr("QUEUE_CTRL", None)
+    auto_sd = app_attr("AUTO_SHUTDOWN", AUTO_SHUTDOWN)
+    comp_notify = app_attr("COMPLETION_NOTIFY", COMPLETION_NOTIFY)
     fmt_fn = app_attr("fmt_elapsed", fmt_elapsed)
     elapsed_sec = tasks.elapsed_sec if tasks is not None else 0.0
     return {
@@ -114,6 +121,8 @@ def api_task_state() -> dict[str, Any]:
         "last_result": tasks.last_result if tasks is not None else None,
         "download_items": tasks.download_snapshot() if tasks is not None else [],
         "queue": queue_ctrl.snapshot() if queue_ctrl is not None else {},
+        "auto_shutdown": auto_sd.snapshot() if auto_sd is not None else {},
+        "notify": comp_notify.snapshot() if comp_notify is not None else {},
     }
 
 
@@ -154,6 +163,12 @@ async def api_logs_stream() -> StreamingResponse:
     if hud_status_snap:
         try:
             q.put_nowait({"hud_status": hud_status_snap})
+        except queue.Full:
+            pass
+    auto_sd = app_attr("AUTO_SHUTDOWN", AUTO_SHUTDOWN)
+    if auto_sd is not None:
+        try:
+            q.put_nowait({"auto_shutdown_updated": True, "auto_shutdown": auto_sd.snapshot()})
         except queue.Full:
             pass
     tasks.subscribers.append(q)
@@ -300,9 +315,25 @@ def api_storage_deduplicate(req: StorageDedupReq) -> dict[str, Any]:
     return deduplicate_storage_service(req)
 
 
+@router.get("/api/thumb")
+def api_thumb(src: str = Query(...), w: int = Query(360), v: str = Query("")) -> FileResponse:
+    return generate_media_thumbnail_service(src=src, w=w, v=v)
+
+
 @router.get("/api/gallery")
-def api_gallery(kind: str = "", page: int = 0, page_size: int = 0, limit: int = 0) -> dict[str, Any]:
-    return list_gallery_items(kind=kind, page=page, page_size=page_size, limit=limit)
+def api_gallery(
+    kind: str = "",
+    page: int = 0,
+    page_size: int = 0,
+    limit: int = 0,
+    starred_only: bool = False,
+) -> dict[str, Any]:
+    return list_gallery_items(kind=kind, page=page, page_size=page_size, limit=limit, starred_only=starred_only)
+
+
+@router.post("/api/gallery/star")
+def api_gallery_star(req: GalleryStarReq) -> dict[str, Any]:
+    return toggle_gallery_star_service(req)
 
 
 @router.post("/api/gallery/delete")
@@ -326,6 +357,7 @@ __all__ = [
     "api_delete_temp_prompt",
     "api_gallery",
     "api_gallery_delete",
+    "api_gallery_star",
     "api_hw",
     "api_list_prompts",
     "api_list_recipes",
@@ -342,6 +374,7 @@ __all__ = [
     "api_storage_duplicates",
     "api_task_cancel",
     "api_task_state",
+    "api_thumb",
     "api_upload_file",
     "api_video_detect_cuts",
     "favicon_ico",

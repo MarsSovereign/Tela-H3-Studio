@@ -1724,6 +1724,10 @@ def save_settings_service(req: SettingsReq) -> dict[str, Any]:
         cfg["skipped_update_version"] = req.skipped_update_version.strip().lstrip("vV")[:32]
     if req.expert_override_default is not None:
         cfg["expert_override_default"] = bool(req.expert_override_default)
+    if req.queue_notify_desktop is not None:
+        cfg["queue_notify_desktop"] = bool(req.queue_notify_desktop)
+    if req.queue_notify_sound is not None:
+        cfg["queue_notify_sound"] = bool(req.queue_notify_sound)
     mcp_touched = False
     if req.mcp_lan_port is not None:
         port_val = int(req.mcp_lan_port)

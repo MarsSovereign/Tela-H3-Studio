@@ -56,8 +56,12 @@ from studio.schemas import (
     UpscaleReq,
     VideoGenReq,
 )
+from studio.services.auto_shutdown import AUTO_SHUTDOWN
+from studio.services.comfy_llm import describe_extra_ref_role
+from studio.services.completion_notify import COMPLETION_NOTIFY
 from studio.services.media_gallery import (
     _color_match_image,
+    _current_task_elapsed,
     _preview_render_plan,
     _record_last_run,
     _resolve_actual_output_size,
@@ -337,6 +341,8 @@ def _build_swap_prompt(
     blur_mode: str = "none",
     keep_audio: bool = True,
     extra_count: int = 0,
+    extra_ref_roles: list[str] | tuple[str, ...] | None = None,
+    swap_scene_note: str = "",
 ) -> str:
     desc = role_desc.strip()
     has_desc = bool(desc)
@@ -354,8 +360,18 @@ def _build_swap_prompt(
         if is_turnaround
         else ""
     )
-    extra_tags = ", ".join(f"<Picture {i}>" for i in range(2, extra_count + 2))
+    roles_list = list(extra_ref_roles or [])
+    extra_parts: list[str] = []
+    for idx, pic_i in enumerate(range(2, extra_count + 2)):
+        raw_role = str(roles_list[idx] if idx < len(roles_list) else "").strip()
+        if raw_role and raw_role.lower() != "other":
+            extra_parts.append(f"<Picture {pic_i}> ({describe_extra_ref_role(raw_role)})")
+        else:
+            extra_parts.append(f"<Picture {pic_i}>")
+    extra_tags = ", ".join(extra_parts)
     extra_clause = f", incorporating details from {extra_tags}," if extra_tags else ","
+    scene_note_clean = " ".join((swap_scene_note or "").split()).strip()
+    scene_note_suffix = f" Scene direction: {scene_note_clean.rstrip('.')}." if scene_note_clean else ""
 
     if char_type == "cartoon_3d":
         retained = (
@@ -373,10 +389,9 @@ def _build_swap_prompt(
 
     if prompt_style == "h3_6section":
         lines = ["subject_definitions:", f"<Subject 1> is {lead} {desc} from <Picture 1>{turnaround_note}."]
-        lines += [
-            f"<Picture {i}> provides supplementary outfit/prop/scene details for <Subject 1>."
-            for i in range(2, extra_count + 2)
-        ]
+        for idx, pic_i in enumerate(range(2, extra_count + 2)):
+            raw_role = str(roles_list[idx] if idx < len(roles_list) else "").strip()
+            lines.append(f"<Picture {pic_i}> provides {describe_extra_ref_role(raw_role)}.")
         lines += [
             f"<Subject 2> is {target_short} in <Video 1>, the one being replaced.",
             f"<Subject 3> is everything else in <Video 1>: the {others}.",
@@ -405,7 +420,7 @@ def _build_swap_prompt(
             "detailed_description:",
             f"[Shot 1] In the same framing as <Video 1>, <Subject 1> ({desc}) stands exactly where {target_short} stood "
             f"and repeats the same actions with the same timing{compact_note}{extra_clause} {target_short} is fully "
-            f"replaced by <Subject 1>. The {others} stay exactly as in <Video 1>.",
+            f"replaced by <Subject 1>. The {others} stay exactly as in <Video 1>.{scene_note_suffix}",
             "",
             "overall_soundscape:",
             "The audio of <Audio 1> continues unchanged throughout the video." if keep_audio else "Natural ambient sound matching the scene.",
@@ -419,12 +434,12 @@ def _build_swap_prompt(
         return (
             f"Replace {target_short} in <Video 1> with the character shown in <Picture 1>{turnaround_note}{extra_clause} "
             f"strictly keeping the exact face, hairstyle, skin tone, and clothing from <Picture 1> consistent in every frame, "
-            f"repeating the same actions and timing, and keeping the {others} from <Video 1>."
+            f"repeating the same actions and timing, and keeping the {others} from <Video 1>.{scene_note_suffix}"
         )
 
     return (
         f"Replace {target_short} in <Video 1> with a single character ({desc}) from <Picture 1>{turnaround_note}, "
-        f"with {retained} consistently in every frame{extra_clause} repeating the same actions and timing, keeping the {others} from <Video 1>."
+        f"with {retained} consistently in every frame{extra_clause} repeating the same actions and timing, keeping the {others} from <Video 1>.{scene_note_suffix}"
     )
 
 
@@ -624,9 +639,12 @@ def _worker_gen_image(
         float(getattr(req, "upscaler_scale", 2.0) or 2.0),
         str(eff.get("upscaler_family") or ""),
     )
+    el_sec_img, el_txt_img = app_attr("_current_task_elapsed", _current_task_elapsed)()
     app_attr("_write_output_meta", _write_output_meta)(out_path, {
         "kind": "image",
         "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "elapsed_sec": el_sec_img,
+        "elapsed_text": el_txt_img,
         "checkpoint": final_ckpt,
         "lora": final_lora,
         "used_h3_image_dit": is_h3_img,
@@ -993,9 +1011,12 @@ def _worker_gen_video(
             "prompt": " || ".join(str(sh.get("prompt") or "") for sh in norm_shots),
             **({"split_clips": split_clips} if split_clips else {}),
         }
+    el_sec_vid, el_txt_vid = app_attr("_current_task_elapsed", _current_task_elapsed)()
     app_attr("_write_output_meta", _write_output_meta)(out_path, {
         "kind": "video",
         "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "elapsed_sec": el_sec_vid,
+        "elapsed_text": el_txt_vid,
         "checkpoint": effective_ckpt,
         "lora": effective_lora,
         "size": actual_size,
@@ -1220,7 +1241,16 @@ def _worker_gen_swap(
         else:
             final_audio = req.audio_mode
 
-        extra_imgs = [Path(p.strip()) for p in req.extra_ref_images if p.strip() and Path(p.strip()).is_file()][:6]
+        raw_roles = list(getattr(req, "extra_ref_roles", None) or [])
+        extra_imgs: list[Path] = []
+        extra_roles: list[str] = []
+        for idx, raw_extra in enumerate(req.extra_ref_images):
+            cleaned_extra = str(raw_extra or "").strip()
+            if cleaned_extra and Path(cleaned_extra).is_file():
+                extra_imgs.append(Path(cleaned_extra))
+                extra_roles.append(str(raw_roles[idx]).strip() if idx < len(raw_roles) else "")
+                if len(extra_imgs) >= 6:
+                    break
 
         custom_prompt = _unwrap_nested_swap_prompt(req.custom_prompt)
         is_viggle_edit = (req.swap_engine or "ref2va").strip().lower() == "viggle_edit"
@@ -1241,6 +1271,8 @@ def _worker_gen_swap(
                 blur_mode=req.blur_mode,
                 keep_audio=final_audio == "forced",
                 extra_count=len(extra_imgs),
+                extra_ref_roles=extra_roles,
+                swap_scene_note=getattr(req, "swap_scene_note", ""),
             )
 
         clip_dur = float(in_meta.get("duration") or (5.17 if req.duration_mode == "preview_5s" else 15.0))
@@ -1335,9 +1367,12 @@ def _worker_gen_swap(
         latent_upscaler_spec=str(eff.get("latent_upscaler") or ""),
         latent_scale=float(eff.get("latent_upscaler_scale") or 2.0),
     )
+    el_sec_sw, el_txt_sw = app_attr("_current_task_elapsed", _current_task_elapsed)()
     app_attr("_write_output_meta", _write_output_meta)(out_path, {
         "kind": "swap",
         "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "elapsed_sec": el_sec_sw,
+        "elapsed_text": el_txt_sw,
         "checkpoint": final_ckpt,
         "lora": final_lora,
         "size": actual_size,
@@ -1425,9 +1460,12 @@ def _worker_gen_upscale(
         if iw > 0 and ih > 0:
             out_size = f"{iw}x{ih}"
 
+    el_sec_up, el_txt_up = app_attr("_current_task_elapsed", _current_task_elapsed)()
     app_attr("_write_output_meta", _write_output_meta)(out_path, {
         "kind": "upscale",
         "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "elapsed_sec": el_sec_up,
+        "elapsed_text": el_txt_up,
         "upscaler": eff["upscaler"],
         "upscaler_family": eff["upscaler_family"],
         "scale": float(req.scale or 2.0),
@@ -1496,17 +1534,38 @@ TASK_REGISTRY: dict[str, GenerationTaskSpec] = {
 _LAST_BROADCAST_COMP_SEQ = 0
 
 
+def _sync_last_broadcast_comp_seq(val: int) -> None:
+    for mod_name in ("studio.app", "studio.services"):
+        mod_obj = sys.modules.get(mod_name)
+        if mod_obj is not None and hasattr(mod_obj, "_LAST_BROADCAST_COMP_SEQ"):
+            setattr(mod_obj, "_LAST_BROADCAST_COMP_SEQ", val)
+
+
 def _broadcast_queue_change(snap: dict[str, Any]) -> None:
     global _LAST_BROADCAST_COMP_SEQ
     comp_seq = int(snap.get("completion_seq") or 0)
+    if comp_seq < _LAST_BROADCAST_COMP_SEQ:
+        _LAST_BROADCAST_COMP_SEQ = 0
+        _sync_last_broadcast_comp_seq(0)
     payload: dict[str, Any] = {"queue_updated": True, "queue": snap}
+    notify_ctrl = app_attr("COMPLETION_NOTIFY", COMPLETION_NOTIFY)
+    sd_ctrl = app_attr("AUTO_SHUTDOWN", AUTO_SHUTDOWN)
     if comp_seq > _LAST_BROADCAST_COMP_SEQ and snap.get("active") is None and snap.get("last_completed"):
         _LAST_BROADCAST_COMP_SEQ = comp_seq
-        app_mod = sys.modules.get("studio.app")
-        if app_mod is not None and hasattr(app_mod, "_LAST_BROADCAST_COMP_SEQ"):
-            app_mod._LAST_BROADCAST_COMP_SEQ = comp_seq
+        _sync_last_broadcast_comp_seq(comp_seq)
+        completed = snap["last_completed"]
         payload["queue_event"] = "done"
-        payload["completed"] = snap["last_completed"]
+        payload["completed"] = completed
+        if notify_ctrl is not None:
+            notify_ctrl.on_task_finished(completed, snap)
+        if sd_ctrl is not None:
+            sd_snap = sd_ctrl.on_task_finished(completed, snap)
+            if sd_snap is not None:
+                payload["auto_shutdown"] = sd_snap
+    elif int(snap.get("total_queued") or 0) > 0 and sd_ctrl is not None:
+        aborted = sd_ctrl.on_queue_enqueue()
+        if aborted is not None:
+            payload["auto_shutdown"] = aborted
     tasks = app_attr("TASKS", None)
     if tasks is not None:
         tasks._broadcast(payload)
@@ -1612,6 +1671,10 @@ def _enqueue_render_batch(
             "batch_total": total,
         })
 
+    sd_ctrl = app_attr("AUTO_SHUTDOWN", AUTO_SHUTDOWN)
+    if sd_ctrl is not None:
+        sd_ctrl.on_queue_enqueue()
+
     queue_ctrl = app_attr("QUEUE_CTRL", None)
     try:
         queued_tasks = queue_ctrl.enqueue_render_batch(batch_specs, source=source)
@@ -1625,6 +1688,7 @@ def _enqueue_render_batch(
         "queued": len(queued_tasks),
         "tasks": queued_tasks,
         "queue": queue_ctrl.snapshot(),
+        "auto_shutdown": sd_ctrl.snapshot() if sd_ctrl is not None else {},
     }
 
 

@@ -14,6 +14,8 @@ import {
   registerActions,
   invokeAction,
   _parseSizePairJs,
+  buildThumbUrl,
+  releaseVideoEl,
 } from '../core/binding-actions.js';
 import { callApiJson } from '../core/api-stream.js';
 import {
@@ -22,6 +24,7 @@ import {
   renderDialList,
   renderExtraLoras,
   setTask,
+  syncAllSearchSelects,
   syncBatchField,
   syncChainedUpscale,
   syncControlField,
@@ -127,10 +130,41 @@ function _sgApplyV0521Fields(px, p) {
 
 export async function loadGallery() {
   try {
-    const data = await callApiJson('/api/gallery');
+    const qs = galStarredOnly ? '?starred_only=true' : '';
+    const data = await callApiJson('/api/gallery' + qs);
     galleryItems = data.items || [];
     renderGallery();
   } catch {}
+}
+
+export async function toggleGalleryStarFilter() {
+  galStarredOnly = !galStarredOnly;
+  galPageByTask[task] = 1;
+  document.getElementById('galStarFilterBtn')?.classList?.toggle('active', !!galStarredOnly);
+  await loadGallery();
+}
+
+export async function toggleGalleryStar(kind, rel, name, ev) {
+  if (ev?.stopPropagation) ev.stopPropagation();
+  const key = rel || name;
+  const item = (galleryItems || []).find(x => x.kind === kind && ((x.rel || x.name) === key || x.name === name));
+  const nextStarred = item ? !item.starred : true;
+  try {
+    const res = await callApiJson('/api/gallery/star', {
+      method: 'POST',
+      body: JSON.stringify({ kind, rel: key, name: name || rel, starred: nextStarred }),
+    });
+    if (item) item.starred = !!res.starred;
+    if (activeStageItem && activeStageItem.kind === kind && ((activeStageItem.rel || activeStageItem.name) === key || activeStageItem.name === name)) {
+      activeStageItem.starred = !!res.starred;
+    }
+    if (galStarredOnly && !res.starred) {
+      galleryItems = (galleryItems || []).filter(x => !(x.kind === kind && ((x.rel || x.name) === key || x.name === name)));
+    }
+    renderGallery();
+  } catch (err) {
+    toast(err.message || '操作失败');
+  }
 }
 
 export async function refreshGallerySafe() {
@@ -173,11 +207,40 @@ export async function syncGalleryForCompletedTask(snap) {
 
 /* ================= 4-STAGE VIEWER & PAGINATED GALLERY ================= */
 
+export function syncGalleryActiveCard() {
+  const row = document.getElementById('galRow');
+  if (!row || typeof row.querySelectorAll !== 'function') return false;
+  const actKey = activeStageItem ? (activeStageItem.rel || activeStageItem.name) : '';
+  let matched = false;
+  row.querySelectorAll('.gal-card[data-rel]').forEach(card => {
+    const isAct = !!actKey && card.dataset?.rel === actKey;
+    card.classList?.toggle('active', isAct);
+    if (isAct) matched = true;
+  });
+  return matched;
+}
+
 export function selectGalleryItem(item) {
   activeStageItem = item;
-  if (item.kind && item.kind !== task) setTask(item.kind);
-  else renderActiveStage();
-  renderGallery();
+  if (item.kind && item.kind !== task) {
+    setTask(item.kind);
+    return;
+  }
+  renderActiveStage();
+  if (!syncGalleryActiveCard()) renderGallery();
+}
+
+const _STAGE_VIDEOS_BY_TASK = {
+  swap: ['vidSwapOrig', 'vidSwapOut', 'vidCurtOrig', 'vidCurtOut', 'vidXrayOrig', 'vidXrayOut'],
+  video: ['vidMainOut'],
+  upscale: ['vidUpOut'],
+};
+
+export function releaseStageVideos(exceptTask = '') {
+  Object.entries(_STAGE_VIDEOS_BY_TASK).forEach(([k, ids]) => {
+    if (exceptTask && k === exceptTask) return;
+    ids.forEach(id => releaseVideoEl(document.getElementById(id)));
+  });
 }
 
 export function pauseAllStageVideos() {
@@ -190,7 +253,8 @@ export function pauseAllStageVideos() {
 export function clearActiveStage() {
   pauseAllStageVideos();
   activeStageItem = null;
-  ['vidSwapOrig', 'vidSwapOut', 'vidCurtOrig', 'vidCurtOut', 'vidXrayOrig', 'vidXrayOut', 'vidMainOut', 'vidUpOut', 'imgUpOut', 'imgMainOut'].forEach(id => {
+  releaseStageVideos('');
+  ['imgUpOut', 'imgMainOut'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
     try { el.removeAttribute?.('src'); if ('src' in el) el.src = ''; } catch {}
@@ -203,8 +267,100 @@ export function clearActiveStage() {
   renderGallery();
 }
 
+function _activeSwapCompareMode() {
+  if (!document.getElementById('sw-xray-box')?.classList?.contains('hidden')) return 'xray';
+  if (!document.getElementById('sw-curt-box')?.classList?.contains('hidden')) return 'curtain';
+  return 'side';
+}
+
+function _swapPaneIds(m) {
+  if (m === 'xray') return ['vidXrayOut', 'vidXrayOrig'];
+  if (m === 'curtain') return ['vidCurtOut', 'vidCurtOrig'];
+  return ['vidSwapOut', 'vidSwapOrig'];
+}
+
+export function copyStagePrompt(kind) {
+  const it = activeStageItem;
+  const p = it?.meta?.params || {};
+  const txt = String(p.custom_prompt || p.prompt || it?.meta?.prompt || '').trim();
+  if (!txt) { toast('当前作品无提示词'); return; }
+  const done = () => toast('已复制提示词');
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(txt).then(done).catch(() => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = txt;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand?.('copy');
+        ta.remove();
+        done();
+      } catch {}
+    });
+  }
+}
+
+export function renderStageParamsFold(kind, item) {
+  const fold = document.getElementById(`stParamsFold-${kind}`);
+  const briefEl = document.getElementById(`stParamsBrief-${kind}`);
+  const bodyEl = document.getElementById(`stParamsBody-${kind}`);
+  if (!fold || !bodyEl) return;
+  if (!item || !item.meta) {
+    fold.classList?.add('hidden');
+    if (briefEl) briefEl.textContent = '';
+    bodyEl.innerHTML = '';
+    return;
+  }
+  const m = item.meta || {};
+  const p = m.params || {};
+  const promptTxt = String(p.custom_prompt || p.prompt || m.prompt || '').trim();
+  const ckpt = String(p.checkpoint || m.checkpoint || '').trim();
+  const loraName = p.lora && p.lora !== 'none' && p.lora !== 'auto' ? String(p.lora) : '';
+  const loraTxt = loraName ? `${loraName}${p.lora_strength != null ? ` (${p.lora_strength})` : ''}` : '';
+  const sizeTxt = String(m.size || (p.aspect && p.mp ? `${p.aspect} · ${p.mp}` : p.size || '')).trim();
+  const secVal = m.seconds ?? m.duration ?? p.seconds ?? '';
+  const durTxt = [secVal ? `${secVal}s` : '', m.frames ? `${m.frames}f` : ''].filter(Boolean).join(' / ');
+  const sampTxt = [
+    p.sampler && p.sampler !== 'auto' ? p.sampler : '',
+    p.steps ? `${p.steps} steps` : '',
+    p.cfg != null ? `CFG ${p.cfg}` : '',
+  ].filter(Boolean).join(' · ');
+  const seedRaw = m.seed ?? p.seed;
+  const seedTxt = seedRaw != null && String(seedRaw) !== '' ? String(seedRaw) : '';
+  const elapsedTxt = String(item.elapsed_text || (m.elapsed_sec ? `${Math.round(Number(m.elapsed_sec))}s` : '')).trim();
+
+  const items = [
+    ckpt ? ['Checkpoint', ckpt] : null,
+    loraTxt ? ['LoRA', loraTxt] : null,
+    sizeTxt ? ['分辨率', sizeTxt] : null,
+    durTxt ? ['时长 / 帧数', durTxt] : null,
+    sampTxt ? ['采样参数', sampTxt] : null,
+    seedTxt ? ['Seed', seedTxt] : null,
+    elapsedTxt ? ['耗时', elapsedTxt] : null,
+  ].filter(Boolean);
+
+  if (!promptTxt && !items.length) {
+    fold.classList?.add('hidden');
+    if (briefEl) briefEl.textContent = '';
+    bodyEl.innerHTML = '';
+    return;
+  }
+  fold.classList?.remove('hidden');
+  if (briefEl) {
+    briefEl.textContent = [sizeTxt, seedTxt ? `seed=${seedTxt}` : '', elapsedTxt].filter(Boolean).join(' · ');
+  }
+  const promptBlock = promptTxt
+    ? `<div class="stage-param-prompt"><div class="lbl" style="margin-bottom:4px;"><span>Prompt</span><button type="button" class="btn btn-sm" style="padding:1px 7px;" onclick="copyStagePrompt('${esc(kind)}')">复制</button></div><div data-i18n-skip style="white-space:pre-wrap;word-break:break-word;">${esc(promptTxt)}</div></div>`
+    : '';
+  const gridBlock = items.length
+    ? `<div class="stage-params-grid">${items.map(([k, v]) => `<div class="stage-param-item"><div class="sp-k">${esc(k)}</div><div class="sp-v" data-i18n-skip>${esc(v)}</div></div>`).join('')}</div>`
+    : '';
+  bodyEl.innerHTML = promptBlock + gridBlock;
+}
+
 export function renderActiveStage() {
   pauseAllStageVideos();
+  releaseStageVideos(task);
   const it = activeStageItem;
   if (task === 'swap') {
     const has = !!(it && it.kind === 'swap');
@@ -214,25 +370,40 @@ export function renderActiveStage() {
     if (has) {
       const seedTag = (it.meta?.seed != null && Number(it.meta.seed) >= 0) ? `seed=${it.meta.seed}` : '';
       const durTag = it.meta?.duration ? `${it.meta.duration}s` : '';
-      document.getElementById('stSwapMeta').textContent = [it.meta?.size || '', durTag, seedTag, it.time_str || ''].filter(Boolean).join(' · ');
+      document.getElementById('stSwapMeta').textContent = [it.meta?.size || '', durTag, seedTag, it.elapsed_text || '', it.time_str || ''].filter(Boolean).join(' · ');
       document.getElementById('stSwapDl').href = it.url;
-      ['vidSwapOut', 'vidCurtOut', 'vidXrayOut'].forEach(id => { const el = document.getElementById(id); if (el) el.src = it.url; });
-      ['vidSwapOrig', 'vidCurtOrig', 'vidXrayOrig'].forEach(id => { const el = document.getElementById(id); if (el) el.src = it.orig_url || it.url; });
+      const activeMode = _activeSwapCompareMode();
+      const [activeOutId, activeOrigId] = _swapPaneIds(activeMode);
+      const outEl = document.getElementById(activeOutId);
+      const origEl = document.getElementById(activeOrigId);
+      if (outEl) outEl.src = it.url;
+      if (origEl) origEl.src = it.orig_url || it.url;
+      ['vidSwapOut', 'vidSwapOrig', 'vidCurtOut', 'vidCurtOrig', 'vidXrayOut', 'vidXrayOrig'].forEach(id => {
+        if (id !== activeOutId && id !== activeOrigId) releaseVideoEl(document.getElementById(id));
+      });
       pauseAllStageVideos();
+    } else {
+      releaseStageVideos('');
     }
+    renderStageParamsFold('swap', has ? it : null);
   } else if (task === 'video') {
     const has = !!(it && it.kind === 'video');
     ['stVidMedia', 'stVidDl', 'stVidLastFrame', 'stVidToUp', 'stVidClear'].forEach(id => document.getElementById(id)?.classList.toggle('hidden', !has));
     document.getElementById('stVidEmpty')?.classList.toggle('hidden', has);
     document.getElementById('stVidReuse')?.classList.toggle('hidden', !(has && it.meta?.params));
+    const mv = document.getElementById('vidMainOut');
     if (has) {
       const seedTag = (it.meta?.seed != null && Number(it.meta.seed) >= 0) ? `seed=${it.meta.seed}` : '';
-      document.getElementById('stVidMeta').textContent = [it.meta?.size || '', it.meta?.seconds ? `${it.meta.seconds}s` : '', seedTag, it.size_mb ? `${it.size_mb}MB` : ''].filter(Boolean).join(' · ');
+      document.getElementById('stVidMeta').textContent = [it.meta?.size || '', it.meta?.seconds ? `${it.meta.seconds}s` : '', seedTag, it.elapsed_text || '', it.size_mb ? `${it.size_mb}MB` : ''].filter(Boolean).join(' · ');
       document.getElementById('stVidDl').href = it.url;
-      const mv = document.getElementById('vidMainOut');
-      mv.src = it.url;
-      try { mv.pause(); } catch {}
+      if (mv) {
+        mv.src = it.url;
+        try { mv.pause(); } catch {}
+      }
+    } else {
+      releaseVideoEl(mv);
     }
+    renderStageParamsFold('video', has ? it : null);
   } else if (task === 'upscale') {
     const has = !!(it && it.kind === 'upscale');
     ['stUpMedia', 'stUpDl', 'stUpAgain', 'stUpClear'].forEach(id => document.getElementById(id)?.classList.toggle('hidden', !has));
@@ -243,16 +414,21 @@ export function renderActiveStage() {
     if (has) {
       const isVid = !/\.(png|jpe?g|webp)$/i.test(it.name || it.url || '');
       const seedTag = (it.meta?.seed != null && Number(it.meta.seed) >= 0) ? `seed=${it.meta.seed}` : '';
-      document.getElementById('stUpMeta').textContent = [it.meta?.upscaler_family || '超分', `${it.meta?.scale || 2}×`, it.meta?.size || '', seedTag, it.size_mb ? `${it.size_mb}MB` : ''].filter(Boolean).join(' · ');
+      document.getElementById('stUpMeta').textContent = [it.meta?.upscaler_family || '超分', `${it.meta?.scale || 2}×`, it.meta?.size || '', seedTag, it.elapsed_text || '', it.size_mb ? `${it.size_mb}MB` : ''].filter(Boolean).join(' · ');
       document.getElementById('stUpDl').href = it.url;
       imgUp?.classList.toggle('hidden', isVid);
       vidUp?.classList.toggle('hidden', !isVid);
       if (isVid && vidUp) { vidUp.src = it.url; try { vidUp.pause(); } catch {} }
-      else if (imgUp) imgUp.src = it.url;
+      else {
+        releaseVideoEl(vidUp);
+        if (imgUp) imgUp.src = it.url;
+      }
     } else {
       imgUp?.classList.add('hidden');
       vidUp?.classList.add('hidden');
+      releaseVideoEl(vidUp);
     }
+    renderStageParamsFold('upscale', has ? it : null);
   } else {
     const has = !!(it && it.kind === 'image');
     document.getElementById('stImgEmpty')?.classList.toggle('hidden', has);
@@ -261,10 +437,11 @@ export function renderActiveStage() {
     document.getElementById('stImgReuse')?.classList.toggle('hidden', !(has && it.meta?.params));
     if (has) {
       const seedTag = (it.meta?.seed != null && Number(it.meta.seed) >= 0) ? `seed=${it.meta.seed}` : '';
-      document.getElementById('stImgMeta').textContent = [it.meta?.size || '', it.meta?.used_h3_image_dit ? 'H3-Image' : '单帧', seedTag, it.size_mb ? `${it.size_mb}MB` : ''].filter(Boolean).join(' · ');
+      document.getElementById('stImgMeta').textContent = [it.meta?.size || '', it.meta?.used_h3_image_dit ? 'H3-Image' : '单帧', seedTag, it.elapsed_text || '', it.size_mb ? `${it.size_mb}MB` : ''].filter(Boolean).join(' · ');
       document.getElementById('stImgDl').href = it.url;
       document.getElementById('imgMainOut').src = it.url;
     }
+    renderStageParamsFold('image', has ? it : null);
   }
 }
 
@@ -308,9 +485,11 @@ export function renderGallery() {
   };
   const titleEl = document.getElementById('galTitle');
   if (titleEl) titleEl.textContent = `${titles[task] || '最近作品'}（点击回看 / 复用参数）`;
-  const list = (galleryItems || []).filter(g => g.kind === task);
+  document.getElementById('galStarFilterBtn')?.classList?.toggle('active', !!galStarredOnly);
+  const list = (galleryItems || []).filter(g => g.kind === task && (!galStarredOnly || !!g.starred));
   if (!list.length) {
-    row.innerHTML = `<div class="sub" style="grid-column:1/-1;text-align:center;padding:14px;">${empties[task] || '暂无历史作品，生成后会自动展示在这里'}</div>`;
+    const emptyTxt = galStarredOnly ? '暂无已收藏作品' : (empties[task] || '暂无历史作品，生成后会自动展示在这里');
+    row.innerHTML = `<div class="sub" style="grid-column:1/-1;text-align:center;padding:14px;">${emptyTxt}</div>`;
     pager?.classList?.add('hidden');
     return;
   }
@@ -329,11 +508,13 @@ export function renderGallery() {
     const key = g.rel || g.name;
     const isAct = activeStageItem && ((activeStageItem.rel || activeStageItem.name) === key);
     const orientCls = g.orientation === 'portrait' ? 'gal-portrait' : (g.orientation === 'square' ? 'gal-square' : 'gal-landscape');
-    const isImgCard = g.kind === 'image' || (g.kind === 'upscale' && /\.(png|jpe?g|webp)$/i.test(g.name || g.url || ''));
+    const thumbUrl = g.thumb_url || buildThumbUrl(g.url, g.mtime || '', 360);
     return `
     <div class="gal-card ${isAct ? 'active' : ''}" data-rel="${esc(key)}" onclick="selectGalleryByName(this.dataset.rel)">
       <div class="gal-th ${orientCls}">
-        ${isImgCard ? `<img src="${esc(g.url)}" loading="lazy" />` : `<video src="${esc(g.url)}" muted preload="metadata"></video>`}
+        <img loading="lazy" src="${esc(thumbUrl)}" data-fallback-src="${esc(g.url)}" onerror="onThumbImgError(this)" />
+        <button type="button" class="gal-star ${g.starred ? 'on' : ''}" title="${g.starred ? '取消收藏' : '收藏'}" data-kind="${esc(g.kind)}" data-rel="${esc(key)}" data-name="${esc(g.name)}" onclick="toggleGalleryStar(this.dataset.kind,this.dataset.rel,this.dataset.name,event)">${g.starred ? '★' : '☆'}</button>
+        ${g.elapsed_text ? `<span class="gal-elapsed" data-i18n-skip>${esc(g.elapsed_text)}</span>` : ''}
         <span class="gal-t">${tagMap[g.kind] || g.kind}</span>
         <button class="gal-x" title="删除作品" data-kind="${esc(g.kind)}" data-name="${esc(g.name)}" data-rel="${esc(key)}" onclick="event.stopPropagation();deleteGallery(this.dataset.kind,this.dataset.name,this.dataset.rel)">×</button>
       </div>
@@ -627,6 +808,7 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
     state.video.proCustomized = true;
     invokeAction('renderRecipePills');
     updateBeginnerSyncBanner();
+    syncAllSearchSelects();
     drawSig();
     invokeAction('schedulePreview', true);
     return;
@@ -682,6 +864,7 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
     syncImgField('colorMatch', p.color_match || 'off');
     _sgApplyV0521Fields('pi', p);
     if (p.extra_args != null) document.getElementById('piExtra').value = p.extra_args;
+    syncAllSearchSelects();
     invokeAction('schedulePreview', true);
     return;
   }
@@ -695,9 +878,22 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
   state.swap.vidName = _shotBaseName(p.guide_video);
   state.swap.vidUrl = _restoreUploadUrl(p.guide_video);
   if (p.guide_video !== prevGuide) state.swap.vidMeta = null;
-  state.swap.extraRefs = Array.isArray(p.extra_ref_images)
-    ? p.extra_ref_images.filter(Boolean).map(rp => ({ path: rp, url: _restoreUploadUrl(rp), name: _shotBaseName(rp) }))
-    : [];
+  const rawExtra = Array.isArray(p.extra_ref_images) ? p.extra_ref_images.filter(Boolean) : [];
+  const rawRoles = Array.isArray(p.extra_ref_roles) ? p.extra_ref_roles : [];
+  const knownRoles = new Set(['outfit', 'prop', 'bg', 'symbol', 'face', 'other']);
+  state.swap.extraRefs = rawExtra.map((rp, idx) => {
+    const r = String(rawRoles[idx] || 'outfit').trim() || 'outfit';
+    const isKnown = knownRoles.has(r);
+    const url = _restoreUploadUrl(rp);
+    return {
+      path: rp,
+      url,
+      thumbUrl: buildThumbUrl(url, '', 360),
+      name: _shotBaseName(rp),
+      role: isKnown ? r : 'custom',
+      customRole: isKnown ? '' : r,
+    };
+  });
   state.swap.maskPath = p.ref_mask || '';
   const psMaskBtn = document.getElementById('psMaskBtn');
   if (psMaskBtn) psMaskBtn.textContent = _shotBaseName(p.ref_mask) || '上传黑白遮罩 (可选)';
@@ -711,6 +907,7 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
   if (p.role_desc != null) syncSwapField('role', p.role_desc);
   if (p.target_desc != null) syncSwapField('target', p.target_desc);
   if (p.custom_prompt != null) syncSwapField('customPrompt', p.custom_prompt);
+  syncSwapField('sceneNote', p.swap_scene_note || '');
   if (p.pins != null) syncSwapField('pins', p.pins);
   if (p.keyframe_until != null) syncSwapField('keyframeUntil', p.keyframe_until);
   if (p.size) {
@@ -767,6 +964,7 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
   syncControlField('swap', 'controlnet', p.controlnet || 'off');
   _sgApplyV0521Fields('ps', p);
   if (p.extra_args != null) document.getElementById('psExtra').value = p.extra_args;
+  syncAllSearchSelects();
   invokeAction('schedulePreview', true);
 }
 
@@ -870,11 +1068,8 @@ export function initSwapSeekSync() {
 }
 
 export function setSwapStage(m) {
-  const prevIds = !document.getElementById('sw-xray-box')?.classList.contains('hidden')
-    ? ['vidXrayOut', 'vidXrayOrig']
-    : (!document.getElementById('sw-curt-box')?.classList.contains('hidden')
-        ? ['vidCurtOut', 'vidCurtOrig']
-        : ['vidSwapOut', 'vidSwapOrig']);
+  const prevMode = _activeSwapCompareMode();
+  const prevIds = _swapPaneIds(prevMode);
   let curTime = 0, wasPlaying = false;
   for (const id of prevIds) {
     const v = document.getElementById(id);
@@ -893,14 +1088,25 @@ export function setSwapStage(m) {
   document.getElementById('sw-xray-box')?.classList.toggle('hidden', m !== 'xray');
   if (m === 'xray') updateXrayOpacity();
   initSwapSeekSync();
-  const nextIds = m === 'xray'
-    ? ['vidXrayOrig', 'vidXrayOut']
-    : (m === 'curtain' ? ['vidCurtOrig', 'vidCurtOut'] : ['vidSwapOrig', 'vidSwapOut']);
-  nextIds.forEach(id => {
+  const nextIds = _swapPaneIds(m);
+  const hasSwap = !!(activeStageItem && activeStageItem.kind === 'swap');
+  ['vidSwapOut', 'vidSwapOrig', 'vidCurtOut', 'vidCurtOrig', 'vidXrayOut', 'vidXrayOrig'].forEach(id => {
+    if (!nextIds.includes(id)) releaseVideoEl(document.getElementById(id));
+  });
+  nextIds.forEach((id, idx) => {
     const v = document.getElementById(id);
-    if (v && v.src) {
-      try { if (Number.isFinite(curTime)) v.currentTime = curTime; } catch {}
-      if (wasPlaying) v.play().catch(() => {});
+    if (!v) return;
+    if (hasSwap) {
+      const targetUrl = idx === 0 ? activeStageItem.url : (activeStageItem.orig_url || activeStageItem.url);
+      if (targetUrl && v.getAttribute?.('src') !== targetUrl) v.src = targetUrl;
+    }
+    if (v.src) {
+      const applyPos = () => {
+        try { if (Number.isFinite(curTime)) v.currentTime = curTime; } catch {}
+        if (wasPlaying) v.play?.().catch?.(() => {});
+      };
+      if (v.readyState >= 1 || curTime <= 0) applyPos();
+      else if (typeof v.addEventListener === 'function') v.addEventListener('loadedmetadata', applyPos, { once: true });
     }
   });
 }
@@ -965,8 +1171,9 @@ export async function openOutputFolder() {
 }
 
 registerActions({
-  loadGallery, refreshGallerySafe, syncGalleryForCompletedTask, selectGalleryItem,
-  pauseAllStageVideos, clearActiveStage, renderActiveStage, handoffActiveToUpscale,
+  loadGallery, refreshGallerySafe, syncGalleryForCompletedTask, selectGalleryItem, syncGalleryActiveCard,
+  toggleGalleryStarFilter, toggleGalleryStar, copyStagePrompt, renderStageParamsFold,
+  pauseAllStageVideos, releaseStageVideos, clearActiveStage, renderActiveStage, handoffActiveToUpscale,
   selectGalleryByName, setGalPage, renderGallery, deleteGallery, extractLastFrameToVideo,
   handoffImage, reuseActiveStageMeta, applyMetaParamsToWorkspace, toggleSwapPip,
   toggleSwapFullscreen, initSwapSeekSync, setSwapStage, updateXrayOpacity,

@@ -76,8 +76,11 @@ REQUIRED_CORE_FILES: frozenset[str] = frozenset({
     "studio/task_queue.py",
     "studio/mcp_server.py",
     "studio/bootstrap.ps1",
+    "studio/services/auto_shutdown.py",
+    "studio/services/completion_notify.py",
     "studio/static/index.html",
     "studio/static/favicon.svg",
+    "studio/static/video_done.wav",
     "studio/static/i18n.js",
     "studio/static/i18n.css",
     "studio/static/locales/zh-CN.json",
@@ -100,6 +103,7 @@ FORBIDDEN_TOP_FILES: frozenset[str] = frozenset({
     "studio_recipes.json",
     "studio_prompts.json",
     "studio_task_history.json",
+    "studio_gallery_stars.json",
 })
 
 EXCLUDED_SUFFIXES: frozenset[str] = frozenset({

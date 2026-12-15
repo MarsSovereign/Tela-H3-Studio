@@ -16,9 +16,11 @@ import tempfile
 import threading
 import time
 from typing import Any
+from urllib.parse import quote, unquote
 import uuid
 
 from fastapi import HTTPException, UploadFile
+from fastapi.responses import FileResponse
 
 from studio.compilers.media_grid import (
     IMAGE_SIZE_MAP,
@@ -74,6 +76,7 @@ from studio.schemas import (
     DeleteGalleryReq,
     DetectCutsReq,
     ExtractLastFrameReq,
+    GalleryStarReq,
     ImageGenReq,
     PreviewCmdReq,
     StorageDedupReq,
@@ -82,7 +85,9 @@ from studio.schemas import (
     UpscaleReq,
     VideoGenReq,
 )
+from studio.services.auto_shutdown import AUTO_SHUTDOWN
 from studio.services.comfy_llm import _ensure_upload_path, _llm_configured
+from studio.services.completion_notify import COMPLETION_NOTIFY
 from studio.task_queue import extract_video_last_frame, outputs_url, resolve_out_path
 
 
@@ -622,6 +627,286 @@ def _write_output_meta(out_path: Path, payload: dict[str, Any]) -> None:
         pass
 
 
+# ==============================================================================
+# Lightweight Thumbnail Cache (/api/thumb) & Gallery Stars / Elapsed Helpers
+# ==============================================================================
+_THUMB_CACHE_MAX_FILES = 1500
+_THUMB_ALLOWED_BUCKETS = ("swaps", "videos", "images", "upscales", "uploads")
+_THUMB_LOCKS_GUARD = threading.Lock()
+_THUMB_KEY_LOCKS: dict[str, threading.Lock] = {}
+
+_GALLERY_STARS_LOCK = threading.Lock()
+
+
+def _thumb_cache_dir() -> Path:
+    out_dir = Path(app_attr("OUTPUT_DIR", OUTPUT_DIR))
+    d = out_dir / "cache" / "thumbs"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _thumb_url_for_output(output_url: str, width: int = 360, version: int | float | None = None) -> str:
+    raw = str(output_url or "").strip()
+    if not raw.startswith("/outputs/"):
+        return ""
+    url = f"/api/thumb?src={quote(raw, safe='')}&w={int(width)}"
+    if version is not None and int(version) > 0:
+        url += f"&v={int(version)}"
+    return url
+
+
+def _resolve_thumb_source(src: str) -> Path:
+    """Validates thumbnail source path strictly within allowed OUTPUT_DIR buckets."""
+    raw = unquote(str(src or "").strip())
+    if not raw or "\x00" in raw:
+        raise HTTPException(status_code=400, detail="无效的缩略图路径")
+
+    out_root = Path(app_attr("OUTPUT_DIR", OUTPUT_DIR)).resolve()
+    norm = raw.replace("\\", "/")
+
+    if norm.startswith("/outputs/"):
+        rel = norm[len("/outputs/") :].lstrip("/")
+    elif norm.startswith("/") or re.match(r"^[A-Za-z]:", norm) or Path(raw).is_absolute():
+        cand = Path(raw).resolve()
+        if not cand.is_relative_to(out_root) or cand == out_root:
+            raise HTTPException(status_code=400, detail="不允许访问该路径")
+        rel = cand.relative_to(out_root).as_posix()
+    else:
+        rel = norm.lstrip("/")
+
+    if not rel:
+        raise HTTPException(status_code=400, detail="无效的缩略图路径")
+
+    parts = [p for p in rel.split("/") if p != ""]
+    if len(parts) < 2:
+        raise HTTPException(status_code=400, detail="无效的缩略图路径")
+    for seg in parts:
+        low_seg = seg.lower()
+        if seg in (".", "..") or low_seg in ("cache", "_tmp"):
+            raise HTTPException(status_code=400, detail="不允许访问该路径")
+
+    bucket = parts[0].lower()
+    if bucket not in _THUMB_ALLOWED_BUCKETS:
+        raise HTTPException(status_code=400, detail="不允许访问该路径")
+
+    bucket_dir = (out_root / bucket).resolve()
+    target = (bucket_dir / "/".join(parts[1:])).resolve()
+    if not target.is_relative_to(bucket_dir) or target == bucket_dir or not target.is_relative_to(out_root):
+        raise HTTPException(status_code=400, detail="不允许访问该路径")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="找不到源文件")
+    return target
+
+
+def _prune_thumb_cache_if_needed(cache_dir: Path) -> None:
+    try:
+        files = [p for p in cache_dir.iterdir() if p.is_file() and p.suffix.lower() == ".jpg"]
+        if len(files) <= _THUMB_CACHE_MAX_FILES:
+            return
+        files.sort(key=lambda p: p.stat().st_mtime)
+        prune_count = min(len(files), len(files) - _THUMB_CACHE_MAX_FILES + 200)
+        for old in files[:prune_count]:
+            old.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _generate_thumb_jpeg(target: Path, dst_path: Path, max_side: int) -> bool:
+    ext = target.suffix.lower()
+    os_mod = app_attr("os", os)
+    sub_mod = app_attr("subprocess", subprocess)
+    tmp_path = dst_path.with_name(f".{dst_path.stem}.{os_mod.getpid()}.{threading.get_ident()}.tmp.jpg")
+    try:
+        if ext in _IMAGE_EXTS:
+            try:
+                from PIL import Image, ImageOps
+
+                resampling = getattr(Image, "Resampling", Image).LANCZOS
+                with Image.open(target) as im:
+                    im = ImageOps.exif_transpose(im)
+                    if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+                        bg = Image.new("RGB", im.size, (15, 23, 42))
+                        rgba = im.convert("RGBA")
+                        bg.paste(rgba, mask=rgba.split()[-1])
+                        out_im = bg
+                    else:
+                        out_im = im.convert("RGB")
+                    out_im.thumbnail((max_side, max_side), resampling)
+                    out_im.save(tmp_path, format="JPEG", quality=82, optimize=True)
+                if tmp_path.is_file() and tmp_path.stat().st_size > 0:
+                    os_mod.replace(tmp_path, dst_path)
+                    return True
+            except Exception:
+                tmp_path.unlink(missing_ok=True)
+
+        if ext in _VIDEO_EXTS or ext in _IMAGE_EXTS:
+            ffmpeg = app_attr("find_tool", find_tool)("ffmpeg")
+            if not ffmpeg:
+                return False
+            vf = f"scale='min({max_side},iw)':-2"
+            creationflags = getattr(sub_mod, "CREATE_NO_WINDOW", 0) if os_mod.name == "nt" else 0
+            seeks = ("0.1", "0") if ext in _VIDEO_EXTS else ("",)
+            for ss in seeks:
+                cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
+                if ss:
+                    cmd += ["-ss", ss]
+                cmd += [
+                    "-i",
+                    str(target),
+                    "-frames:v",
+                    "1",
+                    "-vf",
+                    vf,
+                    "-q:v",
+                    "4",
+                    str(tmp_path),
+                ]
+                try:
+                    proc = sub_mod.run(
+                        cmd,
+                        capture_output=True,
+                        timeout=12,
+                        creationflags=creationflags,
+                    )
+                    if proc.returncode == 0 and tmp_path.is_file() and tmp_path.stat().st_size > 0:
+                        os_mod.replace(tmp_path, dst_path)
+                        return True
+                except Exception:
+                    pass
+                tmp_path.unlink(missing_ok=True)
+        return False
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def generate_media_thumbnail_service(src: str, w: int = 360, v: str = "") -> FileResponse:
+    """Generates and caches a JPEG thumbnail for an image/video in OUTPUT_DIR."""
+    del v  # Cache-busting query token included in URL
+    width = max(96, min(960, int(w or 360)))
+    target = app_attr("_resolve_thumb_source", _resolve_thumb_source)(src)
+    ext = target.suffix.lower()
+    if ext not in _IMAGE_EXTS and ext not in _VIDEO_EXTS:
+        raise HTTPException(status_code=400, detail="不支持生成缩略图的文件类型")
+
+    out_root = Path(app_attr("OUTPUT_DIR", OUTPUT_DIR)).resolve()
+    rel_posix = target.relative_to(out_root).as_posix()
+    st = target.stat()
+    key_seed = f"{rel_posix}|{st.st_mtime_ns}|{st.st_size}|{width}"
+    cache_key = hashlib.sha1(key_seed.encode("utf-8", errors="replace")).hexdigest()[:24]
+    cache_dir = _thumb_cache_dir()
+    cache_path = cache_dir / f"{cache_key}.jpg"
+    headers = {"Cache-Control": "public, max-age=86400"}
+
+    if cache_path.is_file() and cache_path.stat().st_size > 0:
+        return FileResponse(cache_path, media_type="image/jpeg", headers=headers)
+
+    with _THUMB_LOCKS_GUARD:
+        if len(_THUMB_KEY_LOCKS) > 512:
+            _THUMB_KEY_LOCKS.clear()
+        key_lock = _THUMB_KEY_LOCKS.setdefault(cache_key, threading.Lock())
+    with key_lock:
+        if not (cache_path.is_file() and cache_path.stat().st_size > 0):
+            gen_fn = app_attr("_generate_thumb_jpeg", _generate_thumb_jpeg)
+            ok = gen_fn(target, cache_path, width)
+            if ok:
+                _prune_thumb_cache_if_needed(cache_dir)
+            elif ext in _IMAGE_EXTS:
+                return FileResponse(target, headers=headers)
+            else:
+                raise HTTPException(status_code=404, detail="无法生成视频缩略图")
+    return FileResponse(cache_path, media_type="image/jpeg", headers=headers)
+
+
+def _current_task_elapsed() -> tuple[float, str]:
+    sec = 0.0
+    tasks = app_attr("TASKS", None)
+    if tasks is not None:
+        try:
+            if getattr(tasks, "started_at", 0.0) > 0:
+                sec = round(max(0.0, time.monotonic() - float(tasks.started_at)), 1)
+            elif getattr(tasks, "elapsed_sec", 0.0) > 0:
+                sec = round(float(tasks.elapsed_sec), 1)
+        except Exception:
+            sec = 0.0
+    fmt_fn = app_attr("fmt_elapsed", fmt_elapsed)
+    return sec, (fmt_fn(sec) if sec > 0 else "")
+
+
+def _gallery_stars_file() -> Path:
+    override = app_attr("GALLERY_STARS_FILE", None)
+    if override is not None:
+        return Path(override)
+    return Path(app_attr("ROOT_DIR", ROOT_DIR)) / "studio_gallery_stars.json"
+
+
+def _gallery_star_key(kind: str, rel_posix: str) -> str:
+    return f"{(kind or '').strip().lower()}:{(rel_posix or '').strip().lstrip('/')}"
+
+
+def _load_gallery_stars() -> dict[str, str]:
+    stars_file = _gallery_stars_file()
+    with _GALLERY_STARS_LOCK:
+        if not stars_file.is_file():
+            return {}
+        try:
+            raw = json.loads(_read_text_utf8_or_gbk(stars_file))
+            if isinstance(raw, dict):
+                return {str(k): str(v) for k, v in raw.items() if k}
+            if isinstance(raw, list):
+                return {str(k): "" for k in raw if k}
+        except Exception:
+            pass
+        return {}
+
+
+def _save_gallery_stars_locked(stars: dict[str, str]) -> None:
+    stars_file = _gallery_stars_file()
+    os_mod = app_attr("os", os)
+    try:
+        stars_file.parent.mkdir(parents=True, exist_ok=True)
+        tmp = stars_file.with_name(f"{stars_file.name}.{os_mod.getpid()}.{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps(stars, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(stars_file)
+    except OSError:
+        pass
+
+
+def _history_elapsed_lookup() -> dict[tuple[str, str], tuple[float, str]]:
+    out: dict[tuple[str, str], tuple[float, str]] = {}
+    task_history = app_attr("TASK_HISTORY", None)
+    if task_history is None:
+        return out
+    try:
+        hist_items = task_history.list_items(limit=500)
+    except Exception:
+        return out
+    fmt_fn = app_attr("fmt_elapsed", fmt_elapsed)
+    for it in hist_items:
+        kind = str(it.get("kind") or "").strip().lower()
+        try:
+            sec = float(it.get("elapsed_sec") or 0.0)
+        except (TypeError, ValueError):
+            sec = 0.0
+        txt = str(it.get("elapsed_text") or "").strip() or (fmt_fn(sec) if sec > 0 else "")
+        if not kind or (sec <= 0 and not txt):
+            continue
+        raw_out_path = str(it.get("output_path") or (it.get("result") or {}).get("path") or "").strip()
+        norm_out_path = ""
+        if raw_out_path:
+            try:
+                norm_out_path = os.path.normcase(str(Path(raw_out_path).resolve()))
+            except OSError:
+                norm_out_path = raw_out_path.replace("\\", "/")
+        for fname in (
+            norm_out_path,
+            str(it.get("output_rel") or "").strip().replace("\\", "/").lstrip("/"),
+            str(it.get("output_name") or "").strip(),
+        ):
+            if fname and (kind, fname) not in out:
+                out[(kind, fname)] = (sec, txt)
+    return out
+
+
 def _color_match_image(out_path: Path, src_path: Path, mode: str) -> bool:
     """Matches output RGB per-channel mean/std to the reference source image (Reinhard statistical transfer)."""
     if (mode or "off").strip().lower() not in ("reinhard", "mean"):
@@ -919,6 +1204,8 @@ def get_studio_status() -> dict[str, Any]:
 
     tasks = app_attr("TASKS", None)
     queue_ctrl = app_attr("QUEUE_CTRL", None)
+    auto_sd = app_attr("AUTO_SHUTDOWN", AUTO_SHUTDOWN)
+    comp_notify = app_attr("COMPLETION_NOTIFY", COMPLETION_NOTIFY)
     os_mod = app_attr("os", os)
     root_dir = app_attr("ROOT_DIR", ROOT_DIR)
     tela_exe = Path(app_attr("TELA_EXE", TELA_EXE))
@@ -966,6 +1253,8 @@ def get_studio_status() -> dict[str, Any]:
         "models": scan,
         "update": update_meta_fn(cfg, doctor),
         "queue": queue_ctrl.snapshot() if queue_ctrl is not None else {},
+        "auto_shutdown": auto_sd.snapshot() if auto_sd is not None else {},
+        "notify": comp_notify.snapshot() if comp_notify is not None else {},
         "mcp": mcp_status_fn(cfg),
         "task": {
             "running": tasks.running if tasks is not None else False,
@@ -1024,10 +1313,17 @@ async def upload_media_file(file: UploadFile) -> dict[str, Any]:
     else:
         media_type = "image"
         meta = probe_fn(dst)
+    item_url = f"/outputs/uploads/{out_name}"
+    thumb_url = (
+        _thumb_url_for_output(item_url, width=360, version=int(dst.stat().st_mtime))
+        if media_type in ("image", "video")
+        else ""
+    )
     return {
         "ok": True,
         "path": str(dst),
-        "url": f"/outputs/uploads/{out_name}",
+        "url": item_url,
+        "thumb_url": thumb_url,
         "filename": out_name,
         "orig_name": file.filename or out_name,
         "media_type": media_type,
@@ -1116,10 +1412,19 @@ def deduplicate_storage_service(req: StorageDedupReq) -> dict[str, Any]:
     }
 
 
-def list_gallery_items(kind: str = "", page: int = 0, page_size: int = 0, limit: int = 0) -> dict[str, Any]:
+def list_gallery_items(
+    kind: str = "",
+    page: int = 0,
+    page_size: int = 0,
+    limit: int = 0,
+    starred_only: bool = False,
+) -> dict[str, Any]:
     out_dir = Path(app_attr("OUTPUT_DIR", OUTPUT_DIR))
     want = (kind or "").strip().lower()
     per_kind_limit = max(1, min(500, int(limit))) if limit and int(limit) > 0 else 500
+    stars_map = _load_gallery_stars()
+    hist_elapsed = _history_elapsed_lookup()
+    fmt_fn = app_attr("fmt_elapsed", fmt_elapsed)
     items: list[dict[str, Any]] = []
     for folder, item_kind in (("swaps", "swap"), ("videos", "video"), ("images", "image"), ("upscales", "upscale")):
         if want in ("swap", "video", "image", "upscale") and item_kind != want:
@@ -1135,8 +1440,12 @@ def list_gallery_items(kind: str = "", page: int = 0, page_size: int = 0, limit:
             if p.name.endswith("_orig_ref.mp4") or _SEG_TMP_RE.search(p.name):
                 continue
             try:
-                rel_posix = p.resolve().relative_to(base_resolved).as_posix()
+                p_resolved = p.resolve()
+                rel_posix = p_resolved.relative_to(base_resolved).as_posix()
             except (ValueError, OSError):
+                continue
+            is_starred = _gallery_star_key(item_kind, rel_posix) in stars_map
+            if starred_only and not is_starred:
                 continue
             sub = "" if p.parent == d else p.parent.relative_to(d).as_posix() + "/"
             orig_pair = p.parent / f"{p.stem}_orig_ref.mp4"
@@ -1147,6 +1456,24 @@ def list_gallery_items(kind: str = "", page: int = 0, page_size: int = 0, limit:
                     meta_obj = json.loads(meta_file.read_text(encoding="utf-8"))
                 except Exception:
                     meta_obj = {}
+            try:
+                el_sec = float(meta_obj.get("elapsed_sec") or 0.0)
+            except (TypeError, ValueError):
+                el_sec = 0.0
+            el_txt = str(meta_obj.get("elapsed_text") or "").strip()
+            if el_sec <= 0 and not el_txt:
+                norm_p = os.path.normcase(str(p_resolved))
+                matched_el = (
+                    hist_elapsed.get((item_kind, norm_p))
+                    or hist_elapsed.get((item_kind, rel_posix))
+                    or hist_elapsed.get((item_kind, p.name))
+                )
+                if matched_el:
+                    el_sec, el_txt = matched_el
+                    if isinstance(meta_obj, dict):
+                        meta_obj = {**meta_obj, "elapsed_sec": el_sec, "elapsed_text": el_txt}
+            elif el_sec > 0 and not el_txt:
+                el_txt = fmt_fn(el_sec)
             gw, gh = 0, 0
             params_meta = meta_obj.get("params") if isinstance(meta_obj.get("params"), dict) else {}
             raw_sz = str(params_meta.get("size") or meta_obj.get("size") or "")
@@ -1169,16 +1496,27 @@ def list_gallery_items(kind: str = "", page: int = 0, page_size: int = 0, limit:
             else:
                 g_aspect = str(params_meta.get("aspect") or ("9:16" if item_kind == "image" else "16:9"))
                 g_orient = "portrait" if g_aspect in ("9:16", "3:4") else ("square" if g_aspect == "1:1" else "landscape")
+            st_stat = p.stat()
+            item_url = f"/outputs/{folder}/{rel_posix}"
+            created_iso = str(
+                meta_obj.get("created_at")
+                or datetime.datetime.fromtimestamp(st_stat.st_mtime).isoformat(timespec="seconds")
+            )
             folder_items.append({
                 "kind": item_kind,
                 "name": p.name,
                 "rel": rel_posix,
                 "path": str(p),
-                "url": f"/outputs/{folder}/{rel_posix}",
+                "url": item_url,
+                "thumb_url": _thumb_url_for_output(item_url, width=360, version=int(st_stat.st_mtime)),
                 "orig_url": f"/outputs/{folder}/{sub}{orig_pair.name}" if orig_pair.is_file() else "",
-                "mtime": p.stat().st_mtime,
-                "time_str": datetime.datetime.fromtimestamp(p.stat().st_mtime).strftime("%m-%d %H:%M"),
-                "size_mb": round(p.stat().st_size / (1024**2), 2),
+                "mtime": st_stat.st_mtime,
+                "time_str": datetime.datetime.fromtimestamp(st_stat.st_mtime).strftime("%m-%d %H:%M"),
+                "created_at": created_iso,
+                "elapsed_sec": el_sec,
+                "elapsed_text": el_txt,
+                "starred": is_starred,
+                "size_mb": round(st_stat.st_size / (1024**2), 2),
                 "width": gw,
                 "height": gh,
                 "aspect": g_aspect,
@@ -1217,7 +1555,9 @@ def delete_gallery_item(req: DeleteGalleryReq) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="无效的文件名")
     base_dir = (out_dir / folder).resolve()
     target = (base_dir / rel_target).resolve()
-    if not target.is_relative_to(base_dir) or target == base_dir or not target.is_file():
+    if not target.is_relative_to(base_dir) or target == base_dir:
+        raise HTTPException(status_code=400, detail="无效的文件名")
+    if not target.is_file():
         raise HTTPException(status_code=404, detail="找不到指定作品文件")
     deleted: list[str] = []
     try:
@@ -1233,7 +1573,72 @@ def delete_gallery_item(req: DeleteGalleryReq) -> dict[str, Any]:
         if orig_pair.is_relative_to(base_dir) and orig_pair.is_file():
             orig_pair.unlink(missing_ok=True)
             deleted.append(orig_pair.name)
+    try:
+        del_rel_posix = target.relative_to(base_dir).as_posix()
+        star_k = _gallery_star_key(req.kind, del_rel_posix)
+        stars_file = _gallery_stars_file()
+        with _GALLERY_STARS_LOCK:
+            if stars_file.is_file():
+                try:
+                    raw = json.loads(_read_text_utf8_or_gbk(stars_file))
+                    stars = {str(k): str(v) for k, v in raw.items() if k} if isinstance(raw, dict) else {}
+                except Exception:
+                    stars = {}
+                if star_k in stars:
+                    stars.pop(star_k, None)
+                    _save_gallery_stars_locked(stars)
+    except Exception:
+        pass
     return {"ok": True, "deleted": deleted}
+
+
+def toggle_gallery_star_service(req: GalleryStarReq) -> dict[str, Any]:
+    """Toggles or explicitly sets the starred state for a gallery artifact."""
+    out_dir = Path(app_attr("OUTPUT_DIR", OUTPUT_DIR))
+    folder_map = {"swap": "swaps", "video": "videos", "image": "images", "upscale": "upscales"}
+    kind_norm = (req.kind or "").strip().lower()
+    folder = folder_map.get(kind_norm)
+    if not folder:
+        raise HTTPException(status_code=400, detail="无效的作品类型")
+    rel_target = (req.rel or req.name or "").strip()
+    if (
+        not rel_target
+        or "\x00" in rel_target
+        or ".." in Path(rel_target).parts
+        or ".." in rel_target
+        or rel_target.startswith(("/", "\\"))
+        or bool(re.match(r"^[A-Za-z]:", rel_target))
+        or Path(rel_target).is_absolute()
+    ):
+        raise HTTPException(status_code=400, detail="无效的文件名")
+    base_dir = (out_dir / folder).resolve()
+    target = (base_dir / rel_target).resolve()
+    if not target.is_relative_to(base_dir) or target == base_dir:
+        raise HTTPException(status_code=400, detail="无效的文件名")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="找不到指定作品文件")
+    rel_posix = target.relative_to(base_dir).as_posix()
+    star_k = _gallery_star_key(kind_norm, rel_posix)
+    stars_file = _gallery_stars_file()
+    with _GALLERY_STARS_LOCK:
+        stars: dict[str, str] = {}
+        if stars_file.is_file():
+            try:
+                raw = json.loads(_read_text_utf8_or_gbk(stars_file))
+                if isinstance(raw, dict):
+                    stars = {str(k): str(v) for k, v in raw.items() if k}
+                elif isinstance(raw, list):
+                    stars = {str(k): "" for k in raw if k}
+            except Exception:
+                stars = {}
+        currently = star_k in stars
+        new_state = (not currently) if req.starred is None else bool(req.starred)
+        if new_state:
+            stars[star_k] = datetime.datetime.now().isoformat(timespec="seconds")
+        else:
+            stars.pop(star_k, None)
+        _save_gallery_stars_locked(stars)
+    return {"ok": True, "kind": kind_norm, "rel": rel_posix, "starred": new_state}
 
 
 def extract_last_frame_service(req: ExtractLastFrameReq) -> dict[str, Any]:
@@ -1401,35 +1806,52 @@ def concat_storyboard_service(req: StoryboardConcatReq) -> dict[str, Any]:
 
 __all__ = [
     "_CPU_LAST",
+    "_GALLERY_STARS_LOCK",
     "_GPU_LIVE_CACHE",
     "_HW_LOCK",
     "_LAST_RUN",
+    "_THUMB_ALLOWED_BUCKETS",
+    "_THUMB_CACHE_MAX_FILES",
+    "_THUMB_KEY_LOCKS",
+    "_THUMB_LOCKS_GUARD",
     "_UPLOAD_INDEX_LOCK",
     "_collect_active_queue_paths",
     "_color_match_image",
     "_cpu_percent",
+    "_current_task_elapsed",
     "_file_sha256",
     "_find_or_register_upload_by_hash",
+    "_gallery_star_key",
+    "_gallery_stars_file",
+    "_generate_thumb_jpeg",
     "_gpu_live",
+    "_history_elapsed_lookup",
+    "_load_gallery_stars",
     "_load_last_run_from_meta",
     "_load_upload_hash_index",
     "_preview_render_plan",
+    "_prune_thumb_cache_if_needed",
     "_record_last_run",
     "_resolve_actual_output_size",
+    "_resolve_thumb_source",
     "_run_fingerprint",
     "_safe_tela_io_dir",
     "_save_upload_hash_index",
     "_scan_bucket_duplicates",
     "_scan_duplicate_storage",
     "_split_storyboard_video_by_shots",
+    "_thumb_cache_dir",
+    "_thumb_url_for_output",
     "_write_output_meta",
     "concat_storyboard_service",
     "deduplicate_storage_service",
     "delete_gallery_item",
     "detect_video_cuts_service",
     "extract_last_frame_service",
+    "generate_media_thumbnail_service",
     "get_hw_telemetry",
     "get_studio_status",
     "list_gallery_items",
+    "toggle_gallery_star_service",
     "upload_media_file",
 ]

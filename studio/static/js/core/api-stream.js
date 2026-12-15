@@ -370,6 +370,9 @@ export function startTaskWatch(resume = false) {
       if (msg.queue_updated && msg.queue) {
         globalThis.applyQueueSnapshot?.(msg.queue);
       }
+      if (msg.auto_shutdown_updated && msg.auto_shutdown) {
+        applyAutoShutdownSnapshot(msg.auto_shutdown);
+      }
       if (msg.queue_event === 'start') {
         resetTermLines();
         renderTelaHud([]);
@@ -396,6 +399,7 @@ export function startTaskWatch(resume = false) {
       const st = await callApiJson('/api/task');
       missedPolls = 0;
       if (st.queue) globalThis.applyQueueSnapshot?.(st.queue);
+      if (st.auto_shutdown) applyAutoShutdownSnapshot(st.auto_shutdown);
       document.getElementById('taskTitle').textContent = st.title || '任务执行中';
       const isDownload = st.task_type === 'download';
       const downloadText = isDownload ? downloadTaskSummary(st) : '';
@@ -623,6 +627,153 @@ export async function cancelTask() {
   toast('正在停止任务...');
 }
 
+export function renderAutoShutdownUi() {
+  const snap = autoShutdownSnap || { enabled: false, delay_sec: 180, countdown_active: false, remaining_sec: 0, shutdown_at_epoch: null };
+  const cfg = appStatus?.config || {};
+  const chkSound = document.getElementById('chkQueueNotifySound');
+  if (chkSound) chkSound.checked = cfg.queue_notify_sound !== false;
+  const chkDesk = document.getElementById('chkQueueNotifyDesktop');
+  if (chkDesk) chkDesk.checked = !!cfg.queue_notify_desktop;
+  const chkSd = document.getElementById('chkAutoShutdown');
+  if (chkSd) chkSd.checked = !!snap.enabled;
+  const selDelay = document.getElementById('selAutoShutdownDelay');
+  if (selDelay && snap.delay_sec) {
+    const valStr = String(snap.delay_sec);
+    if ([...(selDelay.options || [])].some(o => o.value === valStr)) selDelay.value = valStr;
+  }
+
+  let rem = Math.max(0, Math.round(Number(snap.remaining_sec) || 0));
+  if (snap.countdown_active && snap.shutdown_at_epoch) {
+    rem = Math.max(0, Math.ceil(Number(snap.shutdown_at_epoch) - Date.now() / 1000));
+  }
+  const hint = document.getElementById('tdAutoShutdownHint');
+  if (hint) {
+    if (snap.countdown_active) {
+      hint.textContent = `${rem}s`;
+    } else if (snap.enabled) {
+      const mins = Math.max(1, Math.round((Number(snap.delay_sec) || 180) / 60));
+      hint.textContent = `${mins} 分钟`;
+    } else {
+      hint.textContent = '';
+    }
+  }
+  const banner = document.getElementById('autoShutdownBanner');
+  const bannerTxt = document.getElementById('autoShutdownBannerTxt');
+  if (banner) banner.classList?.toggle('hidden', !snap.countdown_active);
+  if (bannerTxt && snap.countdown_active) {
+    bannerTxt.textContent = `⚠️ 队列任务已完成，系统将在 ${rem} 秒后自动关机`;
+  }
+}
+
+export function applyAutoShutdownSnapshot(snap) {
+  if (!snap || typeof snap !== 'object') return;
+  autoShutdownSnap = {
+    enabled: !!snap.enabled,
+    delay_sec: Number(snap.delay_sec) || 180,
+    countdown_active: !!snap.countdown_active,
+    remaining_sec: Math.max(0, Number(snap.remaining_sec) || 0),
+    shutdown_at_epoch: snap.shutdown_at_epoch ?? null,
+    reason: String(snap.reason || ''),
+  };
+  if (autoShutdownSnap.countdown_active && typeof setInterval === 'function') {
+    if (!_autoShutdownTimer) {
+      _autoShutdownTimer = setInterval(() => {
+        if (!autoShutdownSnap?.countdown_active) {
+          clearInterval(_autoShutdownTimer);
+          _autoShutdownTimer = null;
+        }
+        renderAutoShutdownUi();
+      }, 1000);
+    }
+  } else if (_autoShutdownTimer && typeof clearInterval === 'function') {
+    clearInterval(_autoShutdownTimer);
+    _autoShutdownTimer = null;
+  }
+  renderAutoShutdownUi();
+}
+
+export async function toggleQueueNotifyPref(which, enabled) {
+  const field = which === 'desktop' ? 'queue_notify_desktop' : 'queue_notify_sound';
+  const patch = { [field]: !!enabled };
+  if (which === 'desktop' && enabled && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+    try { Notification.requestPermission?.(); } catch {}
+  }
+  try {
+    const res = await callApiJson('/api/settings', { method: 'POST', body: JSON.stringify(patch) });
+    if (appStatus?.config) Object.assign(appStatus.config, res?.config || patch);
+    else if (appStatus) appStatus.config = { ...(res?.config || patch) };
+    renderAutoShutdownUi();
+    toast('已更新队列提醒设置');
+  } catch (err) {
+    toast(err.message || '保存失败');
+    renderAutoShutdownUi();
+  }
+}
+
+export async function testCompletionNotify() {
+  try {
+    await callApiJson('/api/notify/test', { method: 'POST', body: JSON.stringify({ kind: 'both' }) });
+    toast('已发送测试提醒');
+  } catch (err) {
+    toast(err.message || '发送失败');
+  }
+}
+
+export async function toggleAutoShutdown(enabled) {
+  if (enabled && !_shutdownPromptedOnce && typeof confirm === 'function') {
+    if (!confirm('开启后，当批量队列全部完成且空闲时系统将自动倒计时关机。确认开启？')) {
+      const chk = document.getElementById('chkAutoShutdown');
+      if (chk) chk.checked = false;
+      return;
+    }
+    _shutdownPromptedOnce = true;
+  }
+  const sel = document.getElementById('selAutoShutdownDelay');
+  const delaySec = Math.max(60, Math.round(Number(sel?.value || autoShutdownSnap?.delay_sec || 180) || 180));
+  try {
+    const res = await callApiJson('/api/queue/auto-shutdown', {
+      method: 'POST',
+      body: JSON.stringify({ enabled: !!enabled, delay_sec: delaySec }),
+    });
+    applyAutoShutdownSnapshot(res?.auto_shutdown || res || { enabled: !!enabled, delay_sec: delaySec, countdown_active: false, remaining_sec: 0 });
+    toast(enabled ? '已开启完成后自动关机' : '已关闭完成后自动关机');
+  } catch (err) {
+    toast(err.message || '设置失败');
+    renderAutoShutdownUi();
+  }
+}
+
+export async function changeAutoShutdownDelay(val) {
+  const delaySec = Math.max(60, Math.round(Number(val) || 180));
+  autoShutdownSnap = { ...(autoShutdownSnap || {}), delay_sec: delaySec };
+  if (autoShutdownSnap?.enabled) {
+    try {
+      const res = await callApiJson('/api/queue/auto-shutdown', {
+        method: 'POST',
+        body: JSON.stringify({ enabled: true, delay_sec: delaySec }),
+      });
+      applyAutoShutdownSnapshot(res?.auto_shutdown || res);
+    } catch (err) {
+      toast(err.message || '设置失败');
+    }
+  } else {
+    renderAutoShutdownUi();
+  }
+}
+
+export async function cancelAutoShutdown() {
+  try {
+    const res = await callApiJson('/api/queue/auto-shutdown/cancel', {
+      method: 'POST',
+      body: JSON.stringify({ disable: true }),
+    });
+    applyAutoShutdownSnapshot(res?.auto_shutdown || { ...(autoShutdownSnap || {}), enabled: false, countdown_active: false, remaining_sec: 0 });
+    toast('已取消关机');
+  } catch (err) {
+    toast(err.message || '取消失败');
+  }
+}
+
 registerActions({
   ApiClient,
   apiJson,
@@ -653,4 +804,11 @@ registerActions({
   openLastTaskLog,
   copyTaskLogs,
   cancelTask,
+  renderAutoShutdownUi,
+  applyAutoShutdownSnapshot,
+  toggleQueueNotifyPref,
+  testCompletionNotify,
+  toggleAutoShutdown,
+  changeAutoShutdownDelay,
+  cancelAutoShutdown,
 });

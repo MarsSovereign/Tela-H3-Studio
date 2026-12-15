@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 DEPRECATED_FIELD_ALIASES: dict[str, str] = {}
 
@@ -213,6 +213,8 @@ class SettingsReq(MigratedModel):
     mcp_lan_enabled: bool | None = None
     mcp_lan_port: int | None = None
     expert_override_default: bool | None = None
+    queue_notify_desktop: bool | None = None
+    queue_notify_sound: bool | None = None
 
 
 class UpdatePrepareReq(MigratedModel):
@@ -274,12 +276,15 @@ class PolishPromptReq(MigratedModel):
     target_desc: str = ""
     seconds: float = 5.0
     window_beats: int = 1
+    extra_ref_roles: list[str] = Field(default_factory=list)
+    swap_scene_note: str = ""
 
 
 class SwapWatchReq(MigratedModel):
     role_image: str = ""
     guide_video: str = ""
     extra_images: list[str] = []
+    extra_ref_roles: list[str] = Field(default_factory=list)
     prompt_style: str = "h3_6section"
     swap_engine: str = "ref2va"
     keep_bg: bool = True
@@ -287,6 +292,7 @@ class SwapWatchReq(MigratedModel):
     blur_mode: str = "none"
     seconds: float = 0.0
     notes: str = ""
+    swap_scene_note: str = ""
 
 
 class DetectCutsReq(MigratedModel):
@@ -369,10 +375,12 @@ class SwapGenReq(VideoSwapSharedMixin):
     ref_mask: str = ""
     role_image: str = ""
     extra_ref_images: list[str] = []
+    extra_ref_roles: list[str] = Field(default_factory=list)
     guide_video: str
     role_desc: str = ""
     target_desc: str = ""
     custom_prompt: str = ""
+    swap_scene_note: str = ""
     char_type: str = "realistic"
     prompt_style: str = "concise"
     is_turnaround: bool = False
@@ -426,6 +434,26 @@ class DeleteGalleryReq(MigratedModel):
     rel: str = ""
 
 
+class GalleryStarReq(MigratedModel):
+    kind: str
+    rel: str = ""
+    name: str = ""
+    starred: bool | None = None
+
+
+class AutoShutdownArmReq(MigratedModel):
+    enabled: bool
+    delay_sec: int = 180
+
+
+class AutoShutdownCancelReq(MigratedModel):
+    disable: bool = True
+
+
+class NotifyTestReq(MigratedModel):
+    kind: str = "both"
+
+
 class ExtractLastFrameReq(MigratedModel):
     kind: str = "video"  # video | swap | upscale
     rel: str = ""
@@ -472,6 +500,8 @@ class StorageDedupReq(MigratedModel):
 __all__ = [
     "AiWritePromptReq",
     "AnalyzeMediaReq",
+    "AutoShutdownArmReq",
+    "AutoShutdownCancelReq",
     "ComfyParseReq",
     "ComfySetupReq",
     "CommonGenMixin",
@@ -483,6 +513,7 @@ __all__ = [
     "DownloadBundleReq",
     "DownloadReq",
     "ExtractLastFrameReq",
+    "GalleryStarReq",
     "ImageGenReq",
     "LatentUpscalerMixin",
     "LlmModelsReq",
@@ -491,6 +522,7 @@ __all__ = [
     "McpFirewallReq",
     "MigratedModel",
     "NewbieSetupReq",
+    "NotifyTestReq",
     "PolishPromptReq",
     "PostUpscalerMixin",
     "PreviewCmdReq",

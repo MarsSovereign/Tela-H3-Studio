@@ -15,6 +15,7 @@ import {
   toast,
   registerActions,
   invokeAction,
+  buildThumbUrl,
 } from '../core/binding-actions.js';
 import { callApiJson, callStartTaskWatch } from '../core/api-stream.js';
 import { openModal, closeModal } from '../modals/system-modals.js';
@@ -230,7 +231,19 @@ export async function uploadFilesToTarget(target, fileList) {
   }
   const isShotRm = target.startsWith('shotRefmod:');
   const allowMulti = isShotRm || ['vidMulti', 'imgRef', 'swapExtra', 'refmodSrc'].includes(target);
-  const files = allowMulti ? raw : [raw[0]];
+  let files = allowMulti ? raw : [raw[0]];
+  if (target === 'swapExtra') {
+    const curLen = Array.isArray(state.swap.extraRefs) ? state.swap.extraRefs.length : 0;
+    const remain = Math.max(0, 6 - curLen);
+    if (remain <= 0) {
+      toast('最多支持 6 张追加参考图');
+      return;
+    }
+    if (files.length > remain) {
+      toast(`最多保留前 ${remain} 张参考图`);
+      files = files.slice(0, remain);
+    }
+  }
   const batchShotRm = [];
   for (const f of files) {
     const typeErr = acceptDroppedFile(target, f);
@@ -261,14 +274,16 @@ export function bindDropZones() {
   window._dropZonesBound = true;
   let activeDrop = null;
   const clearDrop = () => {
-    if (activeDrop) { activeDrop.classList.remove('dragover'); activeDrop = null; }
+    if (activeDrop) { activeDrop.classList.remove('dragover', 'drag-over'); activeDrop = null; }
   };
   const findDropTarget = (node) => {
     if (activeRefDrag) return null;
+    const swapExtraDrop = node?.closest?.('#bSwapExtraWrap, #pSwapExtraWrap');
+    if (swapExtraDrop) return { drop: swapExtraDrop, target: 'swapExtra', cls: 'drag-over' };
     const drop = node?.closest?.('.drop[onclick*="pickFile("]');
     if (!drop) return null;
     const m = (drop.getAttribute('onclick') || '').match(/pickFile\('([^']+)'\)/);
-    return m ? { drop, target: m[1] } : null;
+    return m ? { drop, target: m[1], cls: 'dragover' } : null;
   };
   const hasFiles = (dt) => !activeRefDrag && !!dt && Array.from(dt.types || []).includes('Files');
 
@@ -277,7 +292,7 @@ export function bindDropZones() {
     e.preventDefault();
     const hit = findDropTarget(e.target);
     if (activeDrop && activeDrop !== hit?.drop) clearDrop();
-    if (hit) { activeDrop = hit.drop; activeDrop.classList.add('dragover'); }
+    if (hit) { activeDrop = hit.drop; activeDrop.classList.add(hit.cls); }
   });
   document.addEventListener('dragover', (e) => {
     if (!hasFiles(e.dataTransfer)) return;
@@ -287,7 +302,7 @@ export function bindDropZones() {
     if (hit) {
       e.dataTransfer.dropEffect = 'copy';
       activeDrop = hit.drop;
-      activeDrop.classList.add('dragover');
+      activeDrop.classList.add(hit.cls);
     } else {
       e.dataTransfer.dropEffect = 'none';
     }
@@ -351,29 +366,42 @@ export function applySuggestedMediaAspect(kind, meta, fallbackUrl = '') {
 
 export function applyUploadedFile(target, d) {
   if (target === 'swapRole') {
-    state.swap.rolePath = d.path; state.swap.roleUrl = d.url; state.swap.roleName = d.orig_name;
+    state.swap.rolePath = d.path; state.swap.roleUrl = d.url; state.swap.roleThumbUrl = d.thumb_url || buildThumbUrl(d.url, '', 360); state.swap.roleName = d.orig_name;
     invokeAction('renderSwapDrops');
+    invokeAction('renderSwapAiInputsSummary');
     invokeAction('updateSwapPinsHint');
     if (state.swap.engine !== 'viggle_edit' && appStatus?.llm_enabled && appStatus?.config?.llm_auto_analyze) invokeAction('aiAnalyzeSwap', 'role');
   } else if (target === 'swapVid') {
-    state.swap.vidPath = d.path; state.swap.vidUrl = d.url; state.swap.vidName = d.orig_name; state.swap.vidMeta = d.meta;
+    state.swap.vidPath = d.path; state.swap.vidUrl = d.url; state.swap.vidThumbUrl = d.thumb_url || buildThumbUrl(d.url, '', 360); state.swap.vidName = d.orig_name; state.swap.vidMeta = d.meta;
     const vDur = Number(d.meta?.duration || 0);
     if (vDur > 0) {
       if (vDur <= 5.5) invokeAction('syncSwapField', 'start', 0);
       else if ((state.swap.startSec || 0) + 5.17 > vDur) invokeAction('syncSwapField', 'start', Math.max(0, Math.floor((vDur - 5.2) * 2) / 2));
     }
     invokeAction('renderSwapDrops');
+    invokeAction('renderSwapAiInputsSummary');
     invokeAction('syncSwapField', 'aspect', state.swap.aspect);
     if (state.swap.engine !== 'viggle_edit' && appStatus?.llm_enabled && appStatus?.config?.llm_auto_analyze) invokeAction('aiAnalyzeSwap', 'video');
   } else if (target === 'swapExtra') {
-    if (state.swap.extraRefs.length < 6) state.swap.extraRefs.push({ path: d.path, url: d.url, name: d.orig_name });
-    invokeAction('renderSwapExtraList');
+    if (state.swap.extraRefs.length < 6) {
+      state.swap.extraRefs.push({
+        path: d.path,
+        url: d.url,
+        thumbUrl: d.thumb_url || buildThumbUrl(d.url, '', 360),
+        name: d.orig_name,
+        role: 'outfit',
+        customRole: '',
+      });
+    } else {
+      toast('最多支持 6 张追加参考图');
+    }
+    renderSwapExtras();
   } else if (target === 'swapMask') {
     state.swap.maskPath = d.path; state.swap.maskName = d.orig_name;
     document.getElementById('psMaskBtn').textContent = d.orig_name;
     document.getElementById('psMaskClr').classList.remove('hidden');
   } else if (target === 'vidSingle') {
-    state.video.singlePath = d.path; state.video.singleUrl = d.url; state.video.singleName = d.orig_name; state.video.singleMeta = d.meta || null;
+    state.video.singlePath = d.path; state.video.singleUrl = d.url; state.video.singleThumbUrl = d.thumb_url || buildThumbUrl(d.url, '', 360); state.video.singleName = d.orig_name; state.video.singleMeta = d.meta || null;
     invokeAction('renderVidDrops');
     applySuggestedMediaAspect('video', d.meta, d.url);
   } else if (target === 'vidMulti') {
@@ -383,16 +411,16 @@ export function applyUploadedFile(target, d) {
     if (d.media_type === 'image' && imgCount >= 9) { toast('多参模式最多支持 9 张参考图片'); return; }
     if (d.media_type === 'video' && vidCount >= 16) { toast('多视频参考上限为 16 个视频'); return; }
     if (d.media_type === 'audio' && audCount >= 16) { toast('多参模式最多 16 个参考音频'); return; }
-    state.video.multiItems.push({ path: d.path, url: d.url, name: d.orig_name, media_type: d.media_type });
+    state.video.multiItems.push({ path: d.path, url: d.url, thumbUrl: d.thumb_url || buildThumbUrl(d.url, '', 360), name: d.orig_name, media_type: d.media_type });
     invokeAction('renderVidMultiList');
   } else if (target === 'vidFirst') {
     const hadFirst = !!state.video.firstPath;
-    state.video.firstPath = d.path; state.video.firstUrl = d.url; state.video.firstName = d.orig_name; state.video.firstMeta = d.meta || null;
+    state.video.firstPath = d.path; state.video.firstUrl = d.url; state.video.firstThumbUrl = d.thumb_url || buildThumbUrl(d.url, '', 360); state.video.firstName = d.orig_name; state.video.firstMeta = d.meta || null;
     invokeAction('renderVidDrops');
     if (!hadFirst || !state.video.lastPath) applySuggestedMediaAspect('video', d.meta, d.url);
     if (state.video.submode === 'shots') invokeAction('renderShotCards');
   } else if (target === 'vidLast') {
-    state.video.lastPath = d.path; state.video.lastUrl = d.url; state.video.lastName = d.orig_name; state.video.lastMeta = d.meta || null;
+    state.video.lastPath = d.path; state.video.lastUrl = d.url; state.video.lastThumbUrl = d.thumb_url || buildThumbUrl(d.url, '', 360); state.video.lastName = d.orig_name; state.video.lastMeta = d.meta || null;
     invokeAction('renderVidDrops');
     if (!state.video.firstPath) applySuggestedMediaAspect('video', d.meta, d.url);
   } else if (target === 'shotsGlobalRef') {
@@ -435,30 +463,30 @@ export function applyUploadedFile(target, d) {
     state.video.audioPath = d.path; state.video.audioName = d.orig_name;
     document.getElementById('pvAudioBtn').textContent = d.orig_name;
   } else if (target === 'vidCanvas') {
-    state.video.canvasPath = d.path; state.video.canvasUrl = d.url; state.video.canvasName = d.orig_name;
+    state.video.canvasPath = d.path; state.video.canvasUrl = d.url; state.video.canvasThumbUrl = d.thumb_url || buildThumbUrl(d.url, '', 360); state.video.canvasName = d.orig_name;
     invokeAction('renderInpaintDrops', 'video');
     applySuggestedMediaAspect('video', d.meta, d.url);
   } else if (target === 'vidMask') {
-    state.video.maskPath = d.path; state.video.maskUrl = d.url; state.video.maskName = d.orig_name;
+    state.video.maskPath = d.path; state.video.maskUrl = d.url; state.video.maskThumbUrl = d.thumb_url || buildThumbUrl(d.url, '', 360); state.video.maskName = d.orig_name;
     invokeAction('renderInpaintDrops', 'video');
   } else if (target === 'vidExtend') {
-    state.video.extendPath = d.path; state.video.extendUrl = d.url; state.video.extendName = d.orig_name; state.video.extendMeta = d.meta || null;
+    state.video.extendPath = d.path; state.video.extendUrl = d.url; state.video.extendThumbUrl = d.thumb_url || buildThumbUrl(d.url, '', 360); state.video.extendName = d.orig_name; state.video.extendMeta = d.meta || null;
     invokeAction('renderVidDrops');
     applySuggestedMediaAspect('video', d.meta, '');
   } else if (target === 'vidDub') {
-    state.video.dubPath = d.path; state.video.dubUrl = d.url; state.video.dubName = d.orig_name; state.video.dubMeta = d.meta || null;
+    state.video.dubPath = d.path; state.video.dubUrl = d.url; state.video.dubThumbUrl = d.thumb_url || buildThumbUrl(d.url, '', 360); state.video.dubName = d.orig_name; state.video.dubMeta = d.meta || null;
     invokeAction('renderVidDrops');
   } else if (target === 'imgCanvas') {
-    state.image.canvasPath = d.path; state.image.canvasUrl = d.url; state.image.canvasName = d.orig_name;
+    state.image.canvasPath = d.path; state.image.canvasUrl = d.url; state.image.canvasThumbUrl = d.thumb_url || buildThumbUrl(d.url, '', 360); state.image.canvasName = d.orig_name;
     invokeAction('renderInpaintDrops', 'image');
   } else if (target === 'imgMask') {
-    state.image.maskPath = d.path; state.image.maskUrl = d.url; state.image.maskName = d.orig_name;
+    state.image.maskPath = d.path; state.image.maskUrl = d.url; state.image.maskThumbUrl = d.thumb_url || buildThumbUrl(d.url, '', 360); state.image.maskName = d.orig_name;
     invokeAction('renderInpaintDrops', 'image');
   } else if (target === 'refmodSrc') {
-    refmodDraftRefs.push({ path: d.path, url: d.url, name: d.orig_name, media_type: d.media_type });
+    refmodDraftRefs.push({ path: d.path, url: d.url, thumbUrl: d.thumb_url || buildThumbUrl(d.url, '', 360), name: d.orig_name, media_type: d.media_type });
     renderRefmodDraftList();
   } else if (target === 'imgRef') {
-    if (state.image.refs.length < 9) state.image.refs.push({ path: d.path, url: d.url, name: d.orig_name });
+    if (state.image.refs.length < 9) state.image.refs.push({ path: d.path, url: d.url, thumbUrl: d.thumb_url || buildThumbUrl(d.url, '', 360), name: d.orig_name });
     invokeAction('renderImgRefList');
   } else if (target === 'vidControl' || target === 'swapControl') {
     const kind = target === 'vidControl' ? 'video' : 'swap';
@@ -472,6 +500,7 @@ export function applyUploadedFile(target, d) {
   } else if (target === 'upscaleInput') {
     state.upscale.inputPath = d.path;
     state.upscale.inputUrl = d.url;
+    state.upscale.inputThumbUrl = d.thumb_url || buildThumbUrl(d.url, '', 360);
     state.upscale.inputName = d.orig_name;
     state.upscale.inputMediaType = d.media_type || (/\.(mp4|mov|mkv|webm|avi)$/i.test(d.orig_name || '') ? 'video' : 'image');
     state.upscale.inputMeta = d.meta || null;
@@ -487,8 +516,9 @@ export function previewBySrc(src, name) {
   document.getElementById('imgLightbox').classList.add('show');
 }
 
-export function thumbAttrs(url, name) {
-  return `src="${esc(url)}" data-nm="${esc(name || '')}" onclick="event.stopPropagation();previewBySrc(this.src,this.dataset.nm)" title="点击查看大图"`;
+export function thumbAttrs(url, name, thumbUrl = '') {
+  const tUrl = thumbUrl || buildThumbUrl(url, '', 360) || url;
+  return `loading="lazy" src="${esc(tUrl)}" data-full-src="${esc(url)}" data-fallback-src="${esc(url)}" data-nm="${esc(name || '')}" onerror="onThumbImgError(this)" onclick="event.stopPropagation();previewBySrc(this.dataset.fullSrc||this.src,this.dataset.nm)" title="点击查看大图"`;
 }
 
 export function closePreview() {
@@ -912,6 +942,146 @@ export async function submitBuildRefmod() {
   }
 }
 
+export const SWAP_EXTRA_ROLES = [
+  { val: 'outfit', label: '服装配饰', en: 'outfit/accessories' },
+  { val: 'prop', label: '手持道具', en: 'handheld prop' },
+  { val: 'bg', label: '背景环境', en: 'background environment' },
+  { val: 'symbol', label: '符号元素', en: 'symbol or badge detail' },
+  { val: 'face', label: '角色补充', en: 'supplemental character angle' },
+  { val: 'other', label: '通用补充', en: 'supplementary visual detail' },
+  { val: 'custom', label: '自定义...', en: 'custom detail' },
+];
+
+function _swapExtraRoleLabel(item) {
+  const role = String(item?.role || 'outfit');
+  if (role === 'custom') return String(item?.customRole || '').trim() || '通用补充';
+  return SWAP_EXTRA_ROLES.find(r => r.val === role)?.label || role;
+}
+
+export function resolveSwapExtraRoles(refs = state.swap.extraRefs) {
+  return (Array.isArray(refs) ? refs : []).map(item => {
+    const role = String(item?.role || 'outfit').trim() || 'outfit';
+    if (role === 'custom') return String(item?.customRole || '').trim() || 'other';
+    return role;
+  });
+}
+
+export function renderSwapAiInputsSummary() {
+  const chips = [
+    `<span class="swap-ai-chip"><strong class="mono">&lt;Picture 1&gt;</strong> <span data-i18n-skip>${esc(state.swap.roleName || '未上传')}</span></span>`,
+    `<span class="swap-ai-chip"><strong class="mono">&lt;Video 1&gt;</strong> <span data-i18n-skip>${esc(state.swap.vidName || '未上传')}</span></span>`,
+  ];
+  (state.swap.extraRefs || []).forEach((x, idx) => {
+    chips.push(`<span class="swap-ai-chip"><strong class="mono">&lt;Picture ${idx + 2}&gt;</strong> <span>${esc(_swapExtraRoleLabel(x))}</span></span>`);
+  });
+  if ((state.swap.sceneNote || '').trim()) {
+    chips.push(`<span class="swap-ai-chip"><span>场景</span>: <span data-i18n-skip>${esc(state.swap.sceneNote.trim().slice(0, 26))}</span></span>`);
+  }
+  const cnt = (state.swap.rolePath ? 1 : 0) + (state.swap.vidPath ? 1 : 0) + (state.swap.extraRefs?.length || 0);
+  const html = chips.join('');
+  ['bSwapAiInputsSummary', 'pSwapAiInputsSummary'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = html;
+  });
+  ['bSwapAiInputsCount', 'pSwapAiInputsCount'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = `${cnt} 项`;
+  });
+  ['bSwapSceneNote', 'pSwapSceneNote'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && document.activeElement !== el && el.value !== (state.swap.sceneNote || '')) {
+      el.value = state.swap.sceneNote || '';
+    }
+  });
+}
+
+export function syncSwapExtraRole(idx, field, val) {
+  const item = state.swap.extraRefs?.[idx];
+  if (!item) return;
+  if (field === 'role') {
+    item.role = String(val || 'outfit');
+    renderSwapExtras();
+  } else if (field === 'customRole') {
+    item.customRole = String(val ?? '');
+    renderSwapAiInputsSummary();
+    document.querySelectorAll?.(`[data-swap-extra-custom="${idx}"]`).forEach(el => {
+      if (el !== document.activeElement && el.value !== item.customRole) el.value = item.customRole;
+    });
+  }
+  invokeAction('updateCli');
+}
+
+export function renderSwapExtras() {
+  const isRemake = state.swap.engine === 'viggle_swap' || state.swap.engine === 'viggle_edit';
+  const len = state.swap.extraRefs.length;
+  const html = state.swap.extraRefs.map((x, i) => {
+    const roleVal = String(x.role || 'outfit');
+    const isCustom = roleVal === 'custom';
+    const roleOpts = SWAP_EXTRA_ROLES.map(r => `<option value="${r.val}"${r.val === roleVal ? ' selected' : ''}>${r.label}</option>`).join('');
+    return `
+    <div class="ref-chip" draggable="true" data-ref-group="swapExtra" data-ref-idx="${i}" title="可拖动调整参考顺序" style="flex-wrap:wrap;gap:6px;">
+      <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+        <span class="ref-drag-handle" data-i18n-skip>⋮⋮</span>
+        <img ${thumbAttrs(x.url, x.name, x.thumbUrl)} /><span class="badge b-blue mono">${isRemake ? 'Ref #' + (i + 2) : '&lt;Picture ' + (i + 2) + '&gt;'}</span>
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(x.name)}</span>
+      </div>
+      <div class="ref-role-row">
+        <select class="ref-role-sel" onchange="syncSwapExtraRole(${i},'role',this.value)" title="参考用途">${roleOpts}</select>
+        ${isCustom ? `<input type="text" class="ref-role-custom" data-swap-extra-custom="${i}" value="${esc(x.customRole || '')}" placeholder="自定义用途" oninput="syncSwapExtraRole(${i},'customRole',this.value)" />` : ''}
+        ${!isRemake ? `<select style="width:auto;min-width:66px;padding:2px 4px;font-size:11px;" onchange="setRefItemMod('swapExtra',${i},'sizeMode',this.value)"><option value="">Auto</option><option value="match"${x.sizeMode === 'match' ? ' selected' : ''} data-i18n-skip>:match</option><option value="max"${x.sizeMode === 'max' ? ' selected' : ''} data-i18n-skip>:max</option></select>` : ''}
+        ${!isRemake ? `<button type="button" class="btn btn-sm${x.promptOnly ? ' btn-blue' : ''}" style="padding:1px 6px;font-size:11px;" title="纯语义读入提示词（不编码潜空间）" onclick="event.stopPropagation();toggleRefPromptOnly('swapExtra',${i})" data-i18n-skip>:prompt</button>` : ''}
+        ${_refChipOrdHtml('swapExtra', i, len)}
+        <button class="btn btn-sm" onclick="event.stopPropagation();state.swap.extraRefs.splice(${i},1);renderSwapExtras();updateCli()">×</button>
+      </div>
+    </div>`;
+  }).join('');
+  ['bSwapExtraList', 'pSwapExtraList'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = html;
+  });
+  attachRefReorderHandlers(['bSwapExtraList', 'pSwapExtraList'], 'swapExtra');
+  renderSwapAiInputsSummary();
+  invokeAction('updateSwapPinsHint');
+  updateStepSummaries();
+}
+
+export function renderSwapExtraList() {
+  return renderSwapExtras();
+}
+
+export function buildSwapTemplateText({ style, target, role, subjectLead, resolvedRoles, sceneNote, keepBg, keepAudio }) {
+  const extraN = resolvedRoles.length;
+  const rolePhrase = (r) => SWAP_EXTRA_ROLES.find(p => p.val === r)?.en || String(r || 'supplementary visual detail');
+  const extraList = Array.from({ length: extraN }, (_, i) => `<Picture ${i + 2}>`).join(', ');
+  const others = keepBg ? 'other people, scene background, camera movement and lighting' : 'other people and camera movement';
+  if (style === 'h3_6section') {
+    const defs = ['subject_definitions:', `<Subject 1> is ${subjectLead} from <Picture 1>.`];
+    for (let i = 0; i < extraN; i++) defs.push(`<Picture ${i + 2}> provides ${rolePhrase(resolvedRoles[i])} for <Subject 1>.`);
+    defs.push(`<Subject 2> is ${target} in <Video 1>, the one being replaced.`);
+    defs.push(`<Subject 3> is everything else in <Video 1>: the ${others}.`, '<Video 1> is the source reference video.');
+    if (keepAudio) defs.push('<Audio 1> is the synchronized audio track of <Video 1> and is reused.');
+    const ret = [
+      '', 'summary:', `[video editing + reference generation${keepAudio ? ' + audio reuse' : ''}] Replace <Subject 2> in <Video 1> with <Subject 1> while keeping <Subject 3> consistent.`,
+      '', 'retention_analysis:',
+      '<Subject 1> (appears in [Shot 1]): fully_preserved - face, hairstyle, skin tone, and outfit from <Picture 1>.',
+      '<Subject 2> (position and motion): attribute_transfer - exact posture, position, actions, and timing transferred to <Subject 1>.',
+      `<Subject 3> (appears in [Shot 1]): fully_preserved - ${others} stay consistent with <Video 1>.`,
+    ];
+    if (keepAudio) ret.push('<Audio 1>: fully_copy - original synchronized audio track reused 1:1.');
+    const noteSentence = sceneNote ? ` Scene & camera guidance: ${sceneNote}.` : '';
+    return [
+      ...defs, ...ret, '', 'detailed_description:',
+      `[Shot 1] In the same framing as <Video 1>, <Subject 1> occupies the exact position of ${target}${extraList ? `, incorporating details from ${extraList},` : ','} performing the same actions and timing while ${others} match <Video 1>.${noteSentence}`,
+      '', 'overall_soundscape:', keepAudio ? 'The original synchronized audio of <Audio 1> continues uninterrupted.' : 'Natural ambient sound matching the scene.',
+      '', 'non_diegetic_music:', 'N/A',
+    ].join('\n');
+  }
+  const extraParts = Array.from({ length: extraN }, (_, i) => `${rolePhrase(resolvedRoles[i])} from <Picture ${i + 2}>`);
+  const extraClause = extraParts.length ? ` (incorporating ${extraParts.join(', ')})` : '';
+  const noteClause = sceneNote ? ` Scene guidance: ${sceneNote}.` : '';
+  return `Replace ${target} in <Video 1> with ${role} from <Picture 1>${extraClause}, keeping the exact face, hairstyle, skin tone, and clothing from <Picture 1> consistent in every frame, repeating the same actions and timing, and keeping the ${others} from <Video 1>.${noteClause}`;
+}
+
 registerActions({
   loadPromptBank,
   getPromptTextByKind,
@@ -957,4 +1127,10 @@ registerActions({
   openRefmodModal,
   renderRefmodDraftList,
   submitBuildRefmod,
+  resolveSwapExtraRoles,
+  renderSwapAiInputsSummary,
+  syncSwapExtraRole,
+  renderSwapExtras,
+  renderSwapExtraList,
+  buildSwapTemplateText,
 });

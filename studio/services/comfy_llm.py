@@ -159,7 +159,8 @@ def _parse_comfy_workflow_json(raw_json: str, models_dir: str = "", gpu_cc: int 
     extracted_prompt = ""
 
     scan_fn = app_attr("scan_models_directory", scan_models_directory)
-    scan = scan_fn(Path(models_dir) if models_dir else None, gpu_cc=gpu_cc)
+    scan = scan_fn(Path(models_dir) if models_dir else None, gpu_cc=gpu_cc,
+                   extra_roots=app_attr("_fallback_model_roots")(app_attr("load_config")()))  # Local
     installed_tes: dict[str, str] = {}
     for t in scan.get("available_text_encoders", []):
         fn = str(t.get("filename") or "")
@@ -402,6 +403,9 @@ def _llm_models_url(base_url: str) -> str:
 
 def _post_chat_completion(url: str, *, headers: dict[str, str], payload: dict[str, Any], timeout: int | float) -> requests.Response:
     """Adapt once per rejected option (max_completion_tokens / temperature); other errors return unchanged."""
+    from studio import claude_code  # Local: Claude Code as an LLM provider
+    if claude_code.handles(url):
+        return claude_code.complete(payload, timeout)
     body = dict(payload)
     if (
         urlparse(url).hostname == "api.openai.com"
@@ -1246,6 +1250,9 @@ def run_llm_models(req: LlmModelsReq) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="请先填写接口地址（Base URL）")
     if not key and not _llm_is_local(base):
         raise HTTPException(status_code=400, detail="请先填写 API Key")
+    from studio import claude_code  # Local
+    if claude_code.handles(base):
+        return {"ok": True, "models": claude_code.MODELS}
     req_mod = app_attr("requests", requests)
     try:
         resp = req_mod.get(_llm_models_url(base), headers=_llm_headers(key), timeout=15)

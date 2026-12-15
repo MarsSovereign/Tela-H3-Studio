@@ -19,6 +19,7 @@ import zipfile
 from fastapi import HTTPException
 import requests
 
+from studio import local_ext as _lx  # Local
 from studio.compilers.media_grid import _is_audio_path, _is_video_path
 from studio.compilers.solver_guards import (
     _compute_streaming_budget,
@@ -1041,7 +1042,7 @@ def _worker_build_refmod(req: RefModBuildReq, cfg: dict[str, Any], doc: dict[str
         str(tela_exe),
         "refmod",
         *_device_cli_flags(doc, cfg),
-        *models_args_rm,
+        *(models_args_rm if _lx._models_cli_flags(cfg, str(models_dir)) else []),  # Local: same --models rule
     ]
     if cli_te:
         cmd += ["--text-encoder", cli_te]
@@ -1499,6 +1500,20 @@ def setup_comfyui_service(req: ComfySetupReq) -> dict[str, Any]:
     if not models_dir.is_dir():
         raise HTTPException(status_code=400, detail=f"找不到目录：{models_dir}")
 
+    # Local: tela's own models folder stays primary; a linked ComfyUI library becomes its read-only extra.
+    own_dir = app_attr("ROOT_DIR") / "models"
+    if own_dir.is_dir() and models_dir.resolve() != own_dir.resolve():
+        cfg = app_attr("load_config", load_config)()
+        cfg.update(onboarding_done=True, user_mode="comfyui", models_dir=str(models_dir))  # save_config adds it
+        app_attr("save_config", save_config)(cfg)
+        app_attr("set_persistent_env_models", set_persistent_env_models)(str(own_dir))
+        app_attr("_invalidate_gpu_caches", _invalidate_gpu_caches)()
+        doc = app_attr("run_tela_doctor", run_tela_doctor)(str(own_dir))
+        return {"ok": True, "models_dir": str(own_dir), "linked_count": 0, "linked_files": [],
+                "scan": app_attr("scan_models_directory", scan_models_directory)(
+                    own_dir, gpu_cc=doc.get("gpu_cc", 0), extra_roots=app_attr("_fallback_model_roots")(cfg, doc),
+                    tela_version=str(doc.get("tela_version") or ""))}
+
     for sub in ("diffusion_models", "text_encoders", "vae", "loras"):
         (models_dir / sub).mkdir(parents=True, exist_ok=True)
 
@@ -1562,14 +1577,18 @@ def save_settings_service(req: SettingsReq) -> dict[str, Any]:
 
     if req.models_dir is not None and req.models_dir.strip():
         mdir = _resolve_comfy_models_dir(req.models_dir)
-        prev_mdir = str(cfg.get("models_dir") or "").strip()
-        if str(mdir) != prev_mdir or not mdir.is_dir():
-            try:
-                for sub in ("diffusion_models", "text_encoders", "vae", "loras", "refmods"):
-                    (mdir / sub).mkdir(parents=True, exist_ok=True)
-            except OSError as exc:
-                raise HTTPException(status_code=400, detail=f"无法创建或访问模型目录 {mdir}：{exc}") from exc
-        app_attr("set_persistent_env_models", set_persistent_env_models)(str(mdir))
+        if (app_attr("ROOT_DIR") / "models").is_dir():  # Local: save_config keeps ours primary, adds others read-only
+            if not mdir.is_dir():
+                raise HTTPException(status_code=400, detail=f"找不到目录：{mdir}")
+        else:
+            prev_mdir = str(cfg.get("models_dir") or "").strip()
+            if str(mdir) != prev_mdir or not mdir.is_dir():
+                try:
+                    for sub in ("diffusion_models", "text_encoders", "vae", "loras", "refmods"):
+                        (mdir / sub).mkdir(parents=True, exist_ok=True)
+                except OSError as exc:
+                    raise HTTPException(status_code=400, detail=f"无法创建或访问模型目录 {mdir}：{exc}") from exc
+            app_attr("set_persistent_env_models", set_persistent_env_models)(str(mdir))
         cfg["models_dir"] = str(mdir)
     if req.gpu_device is not None:
         cfg["gpu_device"] = max(0, int(req.gpu_device))
@@ -1581,7 +1600,7 @@ def save_settings_service(req: SettingsReq) -> dict[str, Any]:
         cfg["vram_policy"] = raw_pol
     if req.vram_budget_mode is not None:
         raw_bm = str(req.vram_budget_mode).strip().lower()
-        if raw_bm not in ("recommended", "low", "high", "custom"):
+        if raw_bm not in ("recommended", "low", "high", "full", "custom"):  # Local: + full
             raise HTTPException(status_code=400, detail="无效的显存预算档位 (vram_budget_mode)")
         cfg["vram_budget_mode"] = raw_bm
     if req.vram_budget_custom_gb is not None:

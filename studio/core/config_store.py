@@ -14,6 +14,7 @@ from typing import Any
 import uuid
 
 from studio.core.context import DEFAULT_CONTEXT, _read_text_utf8_or_gbk, app_attr
+from studio import local_ext as _lx  # Local
 from studio.mcp_server import DEFAULT_MCP_PORT
 
 BUILTIN_RECIPES: list[dict[str, Any]] = [
@@ -231,7 +232,7 @@ def _normalize_vram_policy(raw: Any) -> str:
 
 def _normalize_vram_budget_mode(raw: Any) -> str:
     val = str(raw or "recommended").strip().lower()
-    return val if val in ("recommended", "low", "high", "custom") else "recommended"
+    return val if val in ("recommended", "low", "high", "full", "custom") else "recommended"  # Local: + full
 
 
 def _normalize_ram_budget_mode(raw: Any) -> str:
@@ -320,7 +321,7 @@ def load_config() -> dict[str, Any]:
         "extra_models_dirs": [],
         "gpu_device": 0,
         "vram_policy": "auto",  # auto | quality | speed | low_vram
-        "vram_budget_mode": "recommended",  # recommended | low | high | custom
+        "vram_budget_mode": "recommended",  # recommended | low | high | full | custom
         "vram_budget_custom_gb": 0.0,
         "ram_budget_mode": "auto",  # auto | custom
         "ram_budget_custom_gb": 0.0,
@@ -364,6 +365,7 @@ def load_config() -> dict[str, Any]:
     cfg["text_int4"] = cfg["text_quant"] == "int4"
     cfg["gpu_limit"] = app_attr("_normalize_gpu_limit", _normalize_gpu_limit)(cfg.get("gpu_limit"))
     cfg["comfyui_fallback"] = bool(cfg.get("comfyui_fallback", True))
+    _lx._pin_model_roots(cfg)  # Local: tela's own models/ stays primary, other folders become extras
     cfg["extra_models_dirs"] = app_attr("_normalize_extra_models_dirs", _normalize_extra_models_dirs)(
         cfg.get("extra_models_dirs"), str(cfg.get("models_dir") or "")
     )
@@ -394,6 +396,10 @@ def _tela_runtime_env(cfg: dict[str, Any]) -> dict[str, str]:
         env["TELA_MODELS"] = short_fn(models_dir_env) or models_dir_env
     if not bool(cfg.get("comfyui_fallback", True)):
         env["COMFYUI_MODELS"] = "off"
+    elif _lx._comfy_models_dir(cfg):  # Local: tela is told about the extra folder holding the H3 VAE
+        env["COMFYUI_MODELS"] = _lx._comfy_models_dir(cfg)
+    if cfg.get("models_dir"):
+        env["TELA_MODELS"] = str(cfg["models_dir"])
     return env
 
 
@@ -455,6 +461,7 @@ def _atomic_write_json(path: Path, payload: Any) -> None:
 
 
 def save_config(cfg: dict[str, Any]) -> None:
+    _lx._pin_model_roots(cfg)  # Local
     cfg_file = app_attr("CONFIG_FILE", DEFAULT_CONTEXT.CONFIG_FILE)
     app_attr("_atomic_write_json", _atomic_write_json)(cfg_file, cfg)
 

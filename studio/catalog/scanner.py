@@ -113,6 +113,18 @@ def resolve_model_cli_spec(name_or_rel: str, records: list[dict[str, Any]]) -> s
     return raw
 
 
+_CATEGORIES = ("diffusion_models", "text_encoders", "vae", "loras")
+
+
+def _cat_base(root: Path, category: str) -> Path:
+    """Local: extra folders may be a plain folder of .safetensors with no diffusion_models/loras/... inside."""
+    # Only the classic categories flatten; dials/model_patches/refmods/... keep their own folder.
+    # unet/ and checkpoints/ also mean "a real models tree", not a flat folder.
+    if category in _CATEGORIES and not any((root / c).is_dir() for c in _CATEGORIES + ("unet", "checkpoints")):
+        return root
+    return root / category
+
+
 def scan_models_directory(
     models_dir: Path | None,
     gpu_cc: int = 0,
@@ -173,7 +185,7 @@ def scan_models_directory(
     def _root_cat_files(root: Path, category: str) -> list[Path]:
         ck = (os.path.normcase(str(root)), category)
         if ck not in cat_files_cache:
-            cat_files_cache[ck] = _iter_category_safetensors(root / category)
+            cat_files_cache[ck] = _iter_category_safetensors(_cat_base(root, category))  # Local: flat extra folders
         return cat_files_cache[ck]
 
     for item in MODEL_CATALOG:
@@ -248,7 +260,7 @@ def scan_models_directory(
     seen_dit_paths: set[str] = set()
     for root, is_fb in search_roots:
         for folder_sub in ("diffusion_models", "unet", "checkpoints"):
-            dit_dir = root / folder_sub
+            dit_dir = _cat_base(root, folder_sub)  # Local: flat extra folders
             for p in _root_cat_files(root, folder_sub):
                 try:
                     resolved_key = str(p.resolve()).lower()
@@ -319,11 +331,13 @@ def scan_models_directory(
     # 3. Scan loras/ recursively across nested subfolders without writing hardlinks into ComfyUI loras/ root
     seen_loras: set[str] = set()
     for root, is_fb in search_roots:
-        lora_dir = root / "loras"
+        lora_dir = _cat_base(root, "loras")  # Local
         for p in _root_cat_files(root, "loras"):
             rel_name = str(p.relative_to(lora_dir)).replace("\\", "/")
             dedupe_key = rel_name.lower() if p.name.lower() == "diffusion_pytorch_model.safetensors" else p.name.lower()
-            if dedupe_key in seen_loras or p.stat().st_size <= 1024 * 1024:
+            size = p.stat().st_size
+            # Local: a plain extra folder mixes DiTs in with LoRAs; no LoRA is that big
+            if dedupe_key in seen_loras or size <= 1024 * 1024 or (is_fb and size > 8 * 1024**3):
                 continue
             lh = inspect_h3_lora_header(p)
             if lh["valid_tela_lora"]:
@@ -377,7 +391,7 @@ def scan_models_directory(
         )
     )
     for root, is_fb in search_roots:
-        te_dir = root / "text_encoders"
+        te_dir = _cat_base(root, "text_encoders")  # Local
         for p in _root_cat_files(root, "text_encoders"):
             te_key = p.name.lower()
             if te_key in seen_te or p.stat().st_size < 100 * 1024 * 1024:
@@ -412,7 +426,7 @@ def scan_models_directory(
     # 5. Scan 2D Image VAEs & optional Audio/Video VAE abs paths
     seen_vaes: set[str] = set()
     for root, is_fb in search_roots:
-        vae_dir = root / "vae"
+        vae_dir = _cat_base(root, "vae")  # Local
         for fname, label in (
             ("ostris_h3_image_vae_fp16.safetensors", "Ostris 2D Image VAE (推荐去网格)"),
             ("minimax_h3_image_vae_fp16.safetensors", "官方 MiniMax H3 Image 2D VAE"),
@@ -477,7 +491,7 @@ def scan_models_directory(
 
     seen_up_vaes: set[str] = set()
     for root, is_fb in search_roots:
-        vae_dir = root / "vae"
+        vae_dir = _cat_base(root, "vae")  # Local
         for p in _root_cat_files(root, "vae"):
             vkey = p.name.lower()
             if vkey in seen_up_vaes:

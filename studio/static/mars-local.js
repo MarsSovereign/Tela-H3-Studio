@@ -1,0 +1,448 @@
+/* Mars's local Studio additions (classic script, loaded before the ESM app).
+ * Upstream modules reach these through globalThis (each call site there is marked "Local:"), and these call
+ * upstream's registered globals (state, esc, toast, buildTaskPayload, renderExtraLoras, ...) at run time.
+ * Plato Key UI is not carried over (Mars turned it off 2026-12-11); the backend still accepts plato_key.
+ */
+// Local fix: never write back into the number box being typed in. While typing "0." the box
+// reads as "" and writing that back wiped the decimal point.
+function _mirrorNumInput(id, val) {
+  const el = document.getElementById(id);
+  if (el && el !== document.activeElement && String(val).trim() !== '') el.value = val;
+}
+
+// Local: a saved recipe is a full snapshot of the Pro video fields and comes back exactly as saved,
+// with no rule-based "correction" (upstream only stored a few fields and re-derived the rest by its rules).
+const RECIPE_SNAPSHOT_FIELDS = ['pvCkpt', 'pvDitQuant', 'pvLoraMode', 'pvLora', 'pvLoraStr', 'pvLora2', 'pvLora2Str',
+  'pvDwd', 'pvTextEnc', 'pvSampler', 'pvSteps', 'pvCfg', 'pvNeg', 'pvShift', 'pvKnots', 'pvScheduler', 'pvSpark', 'pvTau', 'pvWarm',
+  'pvMinRows', 'pvStepCache', 'pvWinMode', 'pvWinF', 'pvWinO', 'pvWinBlend', 'pvWinRope', 'pvAttnQuant', 'pvVaeDec',
+  'pvVaeEnc', 'pvCudaGraph', 'pvRefCache', 'pvDenoise', 'pvDiffDiff', 'pvPixFmt', 'pvCrf', 'pvFacefix', 'pvKeepRaw',
+  'pvExtra', 'pvUpToggle', 'pvUpscaler', 'pvUpScale', 'pvUpQuant', 'pvUpDetail', 'pvUpInterval', 'pvUpColorFix', 'pvUpTile'];
+
+function snapshotRecipeFields() {
+  const out = {};
+  for (const id of RECIPE_SNAPSHOT_FIELDS) {
+    const el = document.getElementById(id);
+    if (el) out[id] = el.type === 'checkbox' ? el.checked : el.value;
+  }
+  out.__extraLoras = JSON.stringify(state.video.extraLoras || []);
+  return out;
+}
+
+function _setRecipeField(el, v) {
+  if (el.type === 'checkbox') { el.checked = !!v; return; }
+  if (el.tagName === 'SELECT' && ![...el.options].some(o => o.value === String(v))) return;  // file no longer installed
+  if (el.tagName === 'SELECT') for (const o of el.options) if (o.value === String(v)) o.disabled = false;
+  el.value = v;
+}
+
+function restoreRecipeFields(fields) {
+  const put = () => {
+    for (const [id, v] of Object.entries(fields)) {
+      const el = document.getElementById(id);
+      if (el) _setRecipeField(el, v);
+    }
+  };
+  put();
+  // Let the panel's own handlers update their state (upscaler, window rows...), then put every value back
+  // in case a handler adjusted anything.
+  const fire = (id) => { const el = document.getElementById(id); if (el) el.dispatchEvent(new Event('change')); };
+  ['pvUpToggle', 'pvUpscaler', 'pvUpScale', 'pvUpQuant', 'pvUpColorFix', 'pvWinMode'].forEach(fire);
+  put();
+  if ('pvLora' in fields) syncVidField('lora', fields.pvLora, { skipAlign: true });
+  if ('pvLoraStr' in fields) syncVidField('loraStr', fields.pvLoraStr);
+  put();
+  if (fields.__extraLoras) {
+    try { state.video.extraLoras = JSON.parse(fields.__extraLoras); } catch { state.video.extraLoras = []; }
+  }
+  renderExtraLoras('video');
+  document.getElementById('pvNegWrap')?.classList.toggle('hidden', Number(fields.pvCfg || 1) <= 1);
+  document.getElementById('pvWinManualRow')?.classList.toggle('hidden', fields.pvWinMode !== 'manual');
+}
+
+// Local: searchable dropdowns. The search box sits inside the opened list; the native <select> stays in
+// the DOM (hidden) so every existing piece of code keeps reading and writing it as before.
+let _SS_VALUE = null;
+let _SS_INDEX = null;
+const SEARCH_SELECT_IDS = ['bSwapLora', 'bVidLora', 'bImgLora', 'pvLora', 'pvLora2', 'psLora', 'piLora'];
+let _ssOpen = null;
+
+function enhanceSearchSelect(sel) {
+  if (!sel || sel._ss) return;
+  _SS_VALUE ||= Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+  _SS_INDEX ||= Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'selectedIndex');
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'ss-btn';
+  btn.setAttribute('data-i18n-skip', '');
+  sel.after(btn);
+  sel.classList.add('ss-native');
+  const refresh = () => {
+    const o = sel.options[_SS_INDEX.get.call(sel)];
+    btn.textContent = o ? o.textContent : '';
+    btn.title = btn.textContent;
+    btn.disabled = sel.disabled;
+  };
+  sel._ss = { btn, refresh };
+  // Code all over the page sets .value / .selectedIndex directly (no change event); keep the button in step.
+  Object.defineProperty(sel, 'value', {
+    configurable: true,
+    get() { return _SS_VALUE.get.call(this); },
+    set(v) { _SS_VALUE.set.call(this, v); refresh(); },
+  });
+  Object.defineProperty(sel, 'selectedIndex', {
+    configurable: true,
+    get() { return _SS_INDEX.get.call(this); },
+    set(v) { _SS_INDEX.set.call(this, v); refresh(); },
+  });
+  sel.addEventListener('change', refresh);
+  new MutationObserver(refresh).observe(sel, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['disabled'] });
+  btn.addEventListener('click', e => {
+    e.preventDefault();
+    if (_ssOpen && _ssOpen.sel === sel) ssClose();
+    else ssOpenFor(sel);
+  });
+  refresh();
+}
+
+function ssClose() {
+  if (!_ssOpen) return;
+  _ssOpen.sel._ss.btn.classList.remove('open');
+  _ssOpen.pop.remove();
+  _ssOpen = null;
+}
+
+function ssOpenFor(sel) {
+  ssClose();
+  const btn = sel._ss.btn;
+  const pop = document.createElement('div');
+  pop.className = 'ss-pop';
+  pop.innerHTML = `<input type="search" class="ss-q" placeholder="${esc(I18n.text('搜索（空格分隔多个词）'))}" /><div class="ss-list"></div>`;
+  document.body.appendChild(pop);
+  const r = btn.getBoundingClientRect();
+  const width = Math.min(Math.max(r.width, 460), window.innerWidth - 16);
+  const below = window.innerHeight - r.bottom - 12;
+  const above = r.top - 12;
+  const maxH = Math.max(180, Math.min(420, Math.max(below, above)));
+  pop.style.width = width + 'px';
+  pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8)) + 'px';
+  pop.style.maxHeight = maxH + 'px';
+  if (below >= Math.min(300, above) || below >= 260) pop.style.top = (r.bottom + 4) + 'px';
+  else pop.style.bottom = (window.innerHeight - r.top + 4) + 'px';
+  btn.classList.add('open');
+
+  const q = pop.querySelector('.ss-q');
+  const list = pop.querySelector('.ss-list');
+  let items = [];
+  let active = -1;
+  const setActive = i => {
+    items[active]?.d.classList.remove('act');
+    active = i;
+    const it = items[i];
+    if (it) { it.d.classList.add('act'); it.d.scrollIntoView({ block: 'nearest' }); }
+  };
+  const pick = v => {
+    if (v !== sel.value) {
+      sel.value = v;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    ssClose();
+  };
+  const render = () => {
+    const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    list.innerHTML = '';
+    items = [];
+    active = -1;
+    let lastGroup = null;
+    for (const o of sel.options) {
+      if (o.hidden) continue;
+      const hay = `${o.textContent} ${o.value}`.toLowerCase();
+      if (words.length && !words.every(w => hay.includes(w))) continue;
+      const g = o.parentElement?.tagName === 'OPTGROUP' ? o.parentElement.label : '';
+      if (g && g !== lastGroup) {
+        const h = document.createElement('div');
+        h.className = 'ss-grp';
+        h.textContent = g;
+        list.appendChild(h);
+      }
+      lastGroup = g;
+      const d = document.createElement('div');
+      d.className = 'ss-opt' + (o.disabled ? ' dis' : '') + (o.value === sel.value ? ' cur' : '');
+      d.setAttribute('data-i18n-skip', '');
+      d.textContent = o.textContent;
+      d.title = o.textContent;
+      if (!o.disabled) {
+        const idx = items.length;
+        items.push({ o, d });
+        d.addEventListener('mousedown', ev => { ev.preventDefault(); pick(o.value); });
+        d.addEventListener('mousemove', () => { if (active !== idx) setActive(idx); });
+      }
+      list.appendChild(d);
+    }
+    if (!list.children.length) list.innerHTML = `<div class="ss-empty">${esc(I18n.text('没有匹配项'))}</div>`;
+    const cur = items.findIndex(it => it.o.value === sel.value);
+    setActive(words.length ? 0 : cur);
+  };
+  q.addEventListener('input', render);
+  q.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); if (items.length) setActive(Math.min(items.length - 1, active + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); if (items.length) setActive(Math.max(0, active - 1)); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (items[active]) pick(items[active].o.value); }
+    else if (e.key === 'Escape') { e.preventDefault(); ssClose(); btn.focus(); }
+    else if (e.key === 'Tab') ssClose();
+  });
+  _ssOpen = { sel, pop };
+  render();
+  q.focus();
+}
+
+// Local: unlimited LoRAs. The main LoRA box keeps all of upstream's logic; any number of extra LoRAs
+// stack after it and every one of them goes to tela as its own --lora.
+// Local: beginner-mode extra LoRA rows. Upstream v0.4.11 has unlimited extra LoRAs in pro mode only
+// (state.<kind>.extraLoras, rendered by renderExtraLoras); these rows edit the same list, so both views
+// always agree and the payload sends it in either mode.
+function _xloraOptionsHtml(fam) {
+  const loras = appStatus?.models?.available_loras || [];
+  if (fam === 'video') return buildGroupedLoraHtml(loras, inferVideoTargetRoleJs(), false, false);
+  if (fam === 'swap' || state.image.submode === 'inpaint') return buildGroupedLoraHtml(loras, 'ref2va', false, false);
+  const imgCkpt = document.getElementById('piCkpt')?.value || 'auto';
+  const isNative = imgCkpt === 'auto' ? !!appStatus?.models?.has_h3_image_dit : imgCkpt.toLowerCase().includes('image');
+  return buildGroupedLoraHtml(loras, 'image', false, isNative);
+}
+
+function _xloraList(fam) {
+  if (!Array.isArray(state[fam].extraLoras)) state[fam].extraLoras = [];
+  return state[fam].extraLoras;
+}
+
+function renderBeginnerLoras(fam, skipBox = null) {
+  const list = _xloraList(fam);
+  const html = _xloraOptionsHtml(fam);
+  document.querySelectorAll(`.xlora[data-fam="${fam}"]`).forEach(box => {
+    if (box === skipBox) return;
+    box.innerHTML = '';
+    list.forEach((it, i) => {
+      const row = document.createElement('div');
+      row.className = 'xlora-row';
+      row.innerHTML = `<select>${html}</select>` +
+        `<input type="number" class="mono" step="0.05" min="0" max="2" title="${esc(I18n.text('LoRA 强度'))}" />` +
+        `<button type="button" class="btn btn-sm" title="${esc(I18n.text('移除'))}">×</button>`;
+      const [sel, str, del] = row.children;
+      if (it.file && ![...sel.options].some(o => o.value === it.file)) {
+        sel.insertAdjacentHTML('beforeend', `<option value="${esc(it.file)}" data-i18n-skip>${esc(it.file)}</option>`);
+      }
+      for (const o of sel.options) o.disabled = false;
+      sel.value = it.file || 'none';
+      str.value = it.strength ?? 0.8;
+      sel.addEventListener('change', () => { it.file = sel.value === 'none' ? '' : sel.value; beginnerLorasChanged(fam, box); });
+      str.addEventListener('input', () => {
+        const v = parseFloat(str.value);
+        if (Number.isFinite(v)) { it.strength = Math.max(0, Math.min(2, v)); beginnerLorasChanged(fam, box); }
+      });
+      del.addEventListener('click', () => { list.splice(i, 1); beginnerLorasChanged(fam, null); });
+      box.appendChild(row);
+      enhanceSearchSelect(sel);
+    });
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'btn btn-sm xlora-add';
+    add.textContent = I18n.text('+ 添加 LoRA');
+    add.addEventListener('click', () => {
+      list.push({ file: '', strength: 0.8, mode: 'auto' });
+      beginnerLorasChanged(fam, null);
+      const sels = box.querySelectorAll('.xlora-row select');
+      const last = sels[sels.length - 1];
+      if (last) ssOpenFor(last);
+    });
+    box.appendChild(add);
+  });
+}
+
+let _xloraSkipBox = null;
+function beginnerLorasChanged(fam, skipBox) {
+  _xloraSkipBox = skipBox;
+  try { renderExtraLoras(fam); } finally { _xloraSkipBox = null; }
+  if (fam === 'video' && typeof markProCustom === 'function') markProCustom();
+  schedulePreview();
+}
+
+function audioLockPayload(prefix) {
+  if (!prefix) return {};
+  const a = document.getElementById(prefix + 'AudioLockA')?.value.trim();
+  const b = document.getElementById(prefix + 'AudioLockB')?.value.trim();
+  if (!a || !b) return {};
+  return { audio_lock_start: Number(a), audio_lock_end: Number(b) };
+}
+
+// Local: reopening the page restores the workspace exactly as it was left (like ComfyUI), instead of
+// resetting to defaults. Every task's parameters are captured as the same payload the backend receives
+// (built in pro mode so pro-only fields are kept too) and restored through the history "reuse" path.
+const WORKSPACE_KEY = 'tela.ui.workspace.v1';
+let _wsResetting = false;  // Local: set by resetWorkspacePrefs so pagehide doesn't save again
+let _wsRestoring = false;
+let _wsSessionTimer = null;
+
+function snapshotWorkspace() {
+  const saved = { mode, task };
+  const params = {};
+  const prevMode = mode, prevTask = task;
+  try {
+    mode = 'pro';
+    window.__wsSnapshot = true;   // 多段: a snapshot is not a submit (must not mark segments as sent / clear 再抽)
+    for (const k of ['video', 'image', 'swap', 'upscale']) {
+      task = k;
+      try { params[k] = buildTaskPayload(true); } catch {}
+    }
+  } finally {
+    window.__wsSnapshot = false;
+    mode = prevMode;
+    task = prevTask;
+  }
+  // The payload drops some screen-only values (e.g. the scheduler preset once it became --knots); keep the raw fields too.
+  return { v: 1, savedAt: Date.now(), ...saved, recipeId: globalThis.activeRecipeId ?? null, params, fields: snapshotRecipeFields(), allFields: snapshotAllWorkspaceFields() };
+}
+
+// Local: every workspace box is saved raw too. The payload drops values that don't apply right now
+// (custom W/H unless aspect=custom, denoise outside inpaint, SelfLift scale, ControlNet range, audio lock...).
+function _wsFieldEls() {
+  return [...document.querySelectorAll('input[id],select[id],textarea[id]')].filter(e =>
+    !e.closest('.modal,[id*=Modal],[id*=modal],#settingsPanel,dialog') &&
+    !/^cfg|^llm|search|Filter|^ss/i.test(e.id) &&
+    !['file', 'button', 'submit', 'hidden', 'password', 'range'].includes(e.type));
+}
+
+function snapshotAllWorkspaceFields() {
+  const out = {};
+  for (const e of _wsFieldEls()) out[e.id] = e.type === 'checkbox' ? e.checked : e.value;
+  return out;
+}
+
+function restoreAllWorkspaceFields(all) {
+  if (!all) return;
+  const put = () => {
+    const missing = [];
+    for (const [id, v] of Object.entries(all)) {
+      const e = document.getElementById(id);
+      if (!e) continue;
+      if (e.type === 'checkbox') { e.checked = !!v; continue; }
+      if (e.tagName === 'SELECT' && v !== '' && ![...e.options].some(o => o.value === String(v))) { missing.push(id); continue; }
+      e.value = v;
+    }
+    return missing;
+  };
+  put();
+  // Let each panel's handlers rebuild their state (visibility, derived rows), then put the raw values back.
+  // Recipe selects are skipped: their change handler re-applies the whole recipe (and clears extra LoRAs).
+  for (const id of Object.keys(all)) {
+    if (!/recipe/i.test(id)) document.getElementById(id)?.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  const missing = put();
+  // Some option lists (RefMods, LoRAs...) fill in asynchronously: retry those a few times.
+  if (missing.length) {
+    let tries = 0;
+    const retry = () => {
+      const left = missing.filter(id => {
+        const e = document.getElementById(id);
+        if (!e || ![...e.options].some(o => o.value === String(all[id]))) return true;
+        e.value = all[id];
+        if (!/recipe/i.test(id)) e.dispatchEvent(new Event('change', { bubbles: true }));
+        return false;
+      });
+      missing.splice(0, missing.length, ...left);
+      if (missing.length && ++tries < 8) setTimeout(retry, 750);
+    };
+    setTimeout(retry, 500);
+  }
+}
+
+function saveWorkspaceNow() {
+  if (_wsRestoring || _wsResetting || !appStatus) return;
+  try { localStorage.setItem(WORKSPACE_KEY, JSON.stringify(snapshotWorkspace())); } catch {}
+}
+
+function scheduleWorkspaceSave() {
+  if (_wsRestoring) return;
+  clearTimeout(_wsSessionTimer);
+  _wsSessionTimer = setTimeout(saveWorkspaceNow, 600);
+}
+
+function restoreWorkspaceSession() {
+  let snap = null;
+  try { snap = JSON.parse(localStorage.getItem(WORKSPACE_KEY) || 'null'); } catch {}
+  if (!snap || snap.v !== 1 || !snap.params) return false;
+  _wsRestoring = true;
+  try {
+    for (const k of ['upscale', 'image', 'swap', 'video']) {
+      if (snap.params[k]) {
+        try { applyMetaParamsToWorkspace(k, snap.params[k]); } catch (e) { console.warn('workspace restore', k, e); }
+      }
+    }
+    if (snap.fields) {
+      try { restoreRecipeFields(snap.fields); } catch (e) { console.warn('workspace restore fields', e); }
+    }
+    if (snap.recipeId && Array.isArray(globalThis.recipes) && globalThis.recipes.some(r => r.id === snap.recipeId)) {
+      activeRecipeId = snap.recipeId;
+      renderRecipePills();
+    }
+    if (['video', 'image', 'swap', 'upscale'].includes(snap.task) && task !== snap.task) setTask(snap.task);
+    if ((snap.mode === 'pro' || snap.mode === 'beginner') && mode !== snap.mode) setMode(snap.mode);
+    if (snap.allFields) {
+      try { restoreAllWorkspaceFields(snap.allFields); } catch (e) { console.warn('workspace restore all fields', e); }
+    }
+  } finally {
+    _wsRestoring = false;
+  }
+  schedulePreview(true);
+  return true;
+}
+
+function marsWsRestoring() { return _wsRestoring; }
+
+function marsClearWorkspaceSession() {
+  _wsResetting = true;
+  clearTimeout(_wsSessionTimer);
+  try { localStorage.removeItem(WORKSPACE_KEY); } catch {}
+}
+
+
+// Upstream hook points (called from the ESM modules).
+function marsAfterRenderExtraLoras(kind) {
+  const boxId = kind === 'video' ? 'pvExtraLorasList' : (kind === 'swap' ? 'psExtraLorasList' : 'piExtraLorasList');
+  document.querySelectorAll(`#${boxId} > div > select:first-child`).forEach(sel => enhanceSearchSelect(sel));
+  const focusBox = _xloraSkipBox || document.activeElement?.closest?.('.xlora') || null;
+  renderBeginnerLoras(kind, focusBox);
+}
+
+function marsAfterUpdateExtraLora(kind) { renderBeginnerLoras(kind); }
+
+function marsAfterRefreshCompatibilitySelects() {
+  const focusBox = document.activeElement?.closest?.('.xlora') || null;
+  ['video', 'swap', 'image'].forEach(f => renderBeginnerLoras(f, focusBox));
+}
+
+function marsOnBoot() {
+  document.addEventListener('mousedown', e => {
+    if (_ssOpen && !_ssOpen.pop.contains(e.target) && !_ssOpen.sel._ss.btn.contains(e.target)) ssClose();
+  }, true);
+  document.addEventListener('scroll', e => {
+    if (_ssOpen && !_ssOpen.pop.contains(e.target)) ssClose();
+  }, true);
+  window.addEventListener('resize', () => ssClose());
+  SEARCH_SELECT_IDS.forEach(id => enhanceSearchSelect(document.getElementById(id)));
+  ['video', 'swap', 'image'].forEach(f => renderExtraLoras(f));
+  restoreWorkspaceSession();  // reopen exactly where the page was left
+  window.SeqUI?.init();  // 多段
+  if (mode === 'pro' && ['standard', 'multiref', 'fl2va', 'shots'].includes(state.video.submode || 'standard')) setVidSubmode('seq');
+  document.addEventListener('input', scheduleWorkspaceSave, true);
+  document.addEventListener('change', scheduleWorkspaceSave, true);
+  document.addEventListener('click', scheduleWorkspaceSave, true);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveWorkspaceNow(); });
+  window.addEventListener('pagehide', saveWorkspaceNow);
+  // Uploads and other async state changes don't always come from an input event.
+  setInterval(() => { if (document.visibilityState === 'visible') saveWorkspaceNow(); }, 5000);
+}
+
+Object.assign(globalThis, {
+  _mirrorNumInput, snapshotRecipeFields, restoreRecipeFields, enhanceSearchSelect, ssOpenFor, ssClose,
+  renderBeginnerLoras, audioLockPayload, marsAfterRenderExtraLoras, marsAfterUpdateExtraLora,
+  marsAfterRefreshCompatibilitySelects, marsOnBoot, saveWorkspaceNow, marsClearWorkspaceSession, marsWsRestoring,
+});

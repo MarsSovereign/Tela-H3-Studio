@@ -777,7 +777,7 @@ export async function runLocalQuantize() {
 export const quantizeLocalModel = runLocalQuantize;
 
 export function selectVramBudgetMode(m) {
-  store.cfgVramBudgetMode = ['low', 'recommended', 'high', 'custom'].includes(m) ? m : 'recommended';
+  store.cfgVramBudgetMode = ['low', 'recommended', 'high', 'full', 'custom'].includes(m) ? m : 'recommended';
   document.querySelectorAll('#cfgVramTierGrid .vtcard').forEach(b => {
     b.classList.toggle('active', b.dataset.mode === store.cfgVramBudgetMode);
   });
@@ -1059,6 +1059,12 @@ export async function fetchLlmModels(btn) {
     document.getElementById('cfgLlmStatus').textContent = `已拉取 ${res.models.length} 个可用模型，请在左侧输入框选择。`;
   } catch (err) { document.getElementById('cfgLlmStatus').textContent = err.message; }
   finally { btn.disabled = false; btn.textContent = orig; }
+}
+
+// Local: one click fills the LLM box for the local Claude Code bridge (studio/claude_code.py).
+export function useClaudeCode() {
+  document.getElementById('cfgLlmBase').value = 'http://claude-code.local';
+  document.getElementById('cfgLlmModel').value = 'sonnet';
 }
 
 export async function testLlmConn(btn) {
@@ -1528,6 +1534,7 @@ registerActions({
   configureMcpFirewall,
   fetchLlmModels,
   testLlmConn,
+  useClaudeCode,
   onRamBudgetModeChange,
   discardSettingsChanges,
   saveSettings,

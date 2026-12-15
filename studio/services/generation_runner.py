@@ -18,6 +18,7 @@ import uuid
 from fastapi import HTTPException
 from pydantic import BaseModel
 
+from studio import local_ext as _lx  # Local
 from studio.compilers.media_grid import (
     _calc_h3_tail_pad_frames,
     _is_audio_path,
@@ -453,13 +454,10 @@ def _unwrap_nested_swap_prompt(prompt: str) -> str:
 
 
 def _raise_if_plan_blocked(plan: dict[str, Any]) -> None:
-    conflicts = plan.get("conflicts", []) + plan.get("model_conflicts", [])
-    errs = [c["message"] for c in conflicts if c.get("severity") == "error"]
-    if errs:
-        raise RuntimeError("参数冲突拦截（防呆保护）：" + "；".join(errs))
+    # Local: never block a run; every conflict (and the missing-model check) is only logged.
     tasks = app_attr("TASKS", None)
-    for c in plan.get("conflicts", []):
-        if c.get("severity") == "warn" and tasks is not None:
+    for c in plan.get("conflicts", []) + plan.get("model_conflicts", []):
+        if c.get("severity") in ("warn", "error") and tasks is not None:
             tasks.log(f"⚠ [{c['layer']}] {c['message']}")
     vp = plan.get("vram_plan") or {}
     if vp.get("summary") and tasks is not None:
@@ -670,6 +668,9 @@ def _worker_gen_video(
     requested_seed: int | None = None,
 ) -> dict[str, Any]:
     doc = app_attr("_refresh_doc_if_queued_stale", _refresh_doc_if_queued_stale)(cfg, doc)
+    seq_res = _lx.seq_dispatch(req, cfg, doc)  # Local: 多段
+    if seq_res is not None:
+        return seq_res
     run_req, actual_seed, orig_seed = _prepare_worker_seed(req, requested_seed)
 
     target_size = resolve_video_size(req.aspect, req.mp, req.size)
@@ -887,6 +888,7 @@ def _worker_gen_video(
             is_preview=False,
         )
         app_attr("_raise_if_plan_blocked", _raise_if_plan_blocked)(plan)
+        _lx.seq_inject(plan, req)  # Local: 多段 continuation
 
         eff = plan["effective"]
         effective_ckpt = eff["checkpoint"]

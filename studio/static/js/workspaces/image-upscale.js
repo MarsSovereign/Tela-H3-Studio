@@ -26,6 +26,14 @@ import {
   thumbAttrs,
 } from '../components/media-prompt.js';
 
+// Local: never write back into the number box being typed in (mars-local.js); plain write when it isn't loaded.
+function _lxMirrorNum(id, val) {
+  if (globalThis._mirrorNumInput) return globalThis._mirrorNumInput(id, val);
+  const el = document.getElementById(id);
+  if (el) el.value = val;
+}
+
+
 function _iuGetI18n() {
   return typeof I18n !== 'undefined' ? I18n : globalThis.I18n;
 }
@@ -54,7 +62,7 @@ export function syncImgField(field, val) {
     document.getElementById('piLora').value = val;
     document.getElementById('bImgLoraStr').classList.toggle('hidden', val === 'none');
   }
-  if (field === 'loraStr') { state.image.loraStr = numOr(val, 0.8); document.getElementById('bImgLoraStr').value = val; document.getElementById('piLoraStr').value = val; }
+  if (field === 'loraStr') { state.image.loraStr = numOr(val, 0.8); _lxMirrorNum('bImgLoraStr', val); _lxMirrorNum('piLoraStr', val); }  // Local
   if (field === 'colorMatch') {
     const cm = val === 'reinhard' ? 'reinhard' : 'off';
     state.image.colorMatch = cm;

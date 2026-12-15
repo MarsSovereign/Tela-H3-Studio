@@ -158,7 +158,7 @@ const MUTABLE_STORE_DEFAULTS = {
   mode: () => 'beginner',
   task: () => 'swap',
   activeRecipeId: () => '',
-  expertOverride: () => false,
+  expertOverride: () => true,  // Local: foolproof linkage is off for good (toggle hidden).
   lastPreviewPlan: () => null,
   previewTimer: () => null,
   previewSeq: () => 0,
@@ -837,6 +837,7 @@ export function resetWorkspacePrefs() {
     if (typeof localStorage.removeItem === 'function') localStorage.removeItem(WORKSPACE_PREFS_KEY);
     else localStorage.setItem(WORKSPACE_PREFS_KEY, '');
   } catch {}
+  globalThis.marsClearWorkspaceSession?.();  // Local: our full-workspace snapshot must go too
   state.video.extendFrames = 0;
   state.video.extendAt = '';
   state.video.extendNoAudio = false;

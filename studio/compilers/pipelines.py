@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from studio import local_ext as _lx  # Local
 from studio.compilers.media_grid import (
     HARD_SINGLE_WINDOW_FRAMES,
     MAX_SAFE_SINGLE_PASS_SECONDS,
@@ -133,7 +134,7 @@ def _build_compiler_context(
     raw_doc_caps = doc.get("tela_caps") if isinstance(doc.get("tela_caps"), dict) else None
     # P0-3: omit `--models` when ComfyUI fallback roots exist so tela keeps discovering
     # them (TELA_MODELS in _tela_runtime_env still pins the primary root).
-    models_args: list[str] = [] if extra_roots else ["--models", models_dir]
+    models_args: list[str] = [] if (extra_roots or not _lx._models_cli_flags(cfg, models_dir)) else ["--models", models_dir]  # Local: + our fallback root
     return _CompilerRuntimeContext(
         models_dir=models_dir,
         extra_roots=extra_roots,
@@ -1233,7 +1234,7 @@ def compile_video_plan(
         step_cache_thresh=req.step_cache_thresh,
         text_encoder=req.text_encoder,
         is_video=True,
-        explicit_vram_budget=vplan["vram_budget"],
+        explicit_vram_budget="none" if vplan.get("vram_budget_mode") == "full" else vplan["vram_budget"],  # Local: full
         cli_lora_file=cli_lora,
         cli_lora2_file=cli_lora2,
         cli_dwd_adapter="" if is_dub else cli_dwd,
@@ -1247,6 +1248,8 @@ def compile_video_plan(
     )
 
     vid_models_args = ctx.models_args
+    flags += _lx._local_extra_flags(req, cfg, [], "")  # Local: Plato Key
+    audio_arg = _lx._local_audio_window(audio_arg, req)  # Local: dialogue audio lock
 
     # P0-2: tela inpaint auto-derives full_frames = ((count-5)/17)*17+5 from the canvas
     # and hard-crashes when an explicit `--frames` exceeds it (e.g. 24fps 5.0s -> 124f
@@ -2202,7 +2205,7 @@ def compile_swap_plan(
         step_cache_thresh=req.step_cache_thresh,
         text_encoder=req.text_encoder,
         is_video=True,
-        explicit_vram_budget=vplan["vram_budget"],
+        explicit_vram_budget="none" if vplan.get("vram_budget_mode") == "full" else vplan["vram_budget"],  # Local: full
         cli_lora_file=cli_swap_lora,
         cli_lora2_file=cli_swap_lora2,
         cli_text_encoder=cli_swap_te,
@@ -2215,6 +2218,7 @@ def compile_swap_plan(
     )
 
     swap_models_args = ctx.models_args
+    flags += _lx._local_extra_flags(req, cfg, [], "")  # Local: Plato Key
     tela_exe = app_attr("TELA_EXE", TELA_EXE)
     dev_flags_fn = app_attr("_device_cli_flags", _device_cli_flags)
     cmd = [
@@ -2248,6 +2252,7 @@ def compile_swap_plan(
     )
     guide_ref_spec = f"{guide_input_path_str}:{guide_mp}mp" if guide_mp else guide_input_path_str
     eff_audio = final_audio or ("forced" if req.audio_mode in ("auto", "forced", "") else req.audio_mode)
+    eff_audio = _lx._local_audio_window(eff_audio, req)  # Local: dialogue audio lock
 
     for rm in refmod_entries:
         cmd += ["--refmod", rm["spec"]]
@@ -2707,7 +2712,7 @@ def compile_image_plan(
         knots=valid_knots,
         text_encoder=req.text_encoder,
         is_video=False,
-        explicit_vram_budget=vplan["vram_budget"],
+        explicit_vram_budget="none" if vplan.get("vram_budget_mode") == "full" else vplan["vram_budget"],  # Local: full
         cli_lora_file=cli_img_lora,
         cli_lora2_file=cli_img_lora2,
         cli_text_encoder=cli_img_te,
@@ -2719,6 +2724,7 @@ def compile_image_plan(
     )
 
     img_models_args = ctx.models_args
+    flags += _lx._local_extra_flags(req, cfg, [], "")  # Local: Plato Key
     tela_exe = app_attr("TELA_EXE", TELA_EXE)
     dev_flags_fn = app_attr("_device_cli_flags", _device_cli_flags)
     cmd = [

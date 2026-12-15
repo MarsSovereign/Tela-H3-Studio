@@ -310,6 +310,7 @@ export function applyRecipe(id, opts = {}) {
       else { onVidDurPreset('p', 'custom'); syncVidField('seconds', p.seconds); }
     }
   }
+  if (p.fields) globalThis.restoreRecipeFields?.(p.fields);  // Local: saved recipes come back exactly as saved
   renderRecipePills();
   updateBeginnerSyncBanner();
   drawSig();
@@ -351,7 +352,8 @@ export async function saveCurrentAsRecipe() {
     text_encoder: document.getElementById('pvTextEnc').value,
     expert_override: !!expertOverride,
     aspect: state.video.aspect, mp: state.video.mp, seconds: state.video.seconds,
-    size: state.video.aspect === 'custom' ? getActiveCanvasSize('video') : ''
+    size: state.video.aspect === 'custom' ? getActiveCanvasSize('video') : '',
+    fields: globalThis.snapshotRecipeFields?.(),  // Local: full snapshot of the Pro video fields
   };
   try {
     const res = await callApiJson('/api/recipes', { method: 'POST', body: JSON.stringify({ name: name.trim(), params }) });
@@ -476,7 +478,8 @@ function _pqBuildSwapPayload(forSubmit = false) {
     checkpoint: isPro ? document.getElementById('psCkpt').value : 'auto',
     lora: isRemake ? 'none' : state.swap.lora,
     lora_strength: state.swap.loraStr,
-    extra_loras: (isPro && !isRemake) ? _serializeExtraLoras('swap') : [],
+    extra_loras: !isRemake ? _serializeExtraLoras('swap') : [],  // Local: beginner rows too
+    ...globalThis.audioLockPayload?.(isPro ? 'ps' : ''),  // Local
     dit_quant: isPro ? (document.getElementById('psDitQuant')?.value || 'auto') : 'auto',
     attn_quant: isPro ? (document.getElementById('psAttnQuant')?.value || 'auto') : 'auto',
     vae_dec_quant: isPro ? (document.getElementById('psVaeDec')?.value || 'int8') : 'int8',
@@ -602,7 +605,8 @@ function _pqBuildVideoPayload(forSubmit = false) {
     lora_mode: isPro ? document.getElementById('pvLoraMode').value : 'auto',
     lora2: isPro ? document.getElementById('pvLora2').value : '',
     lora2_strength: isPro ? Math.max(0, Math.min(2, numOr(document.getElementById('pvLora2Str').value, 0.8))) : 0.8,
-    extra_loras: isPro ? _serializeExtraLoras('video') : [],
+    extra_loras: _serializeExtraLoras('video'),  // Local: beginner rows too
+    ...globalThis.audioLockPayload?.(isPro ? 'pv' : ''),  // Local
     dwd_adapter: dwdVal,
     text_encoder: isPro ? document.getElementById('pvTextEnc').value : '',
     dit_quant: isPro ? document.getElementById('pvDitQuant').value : 'auto',
@@ -614,7 +618,8 @@ function _pqBuildVideoPayload(forSubmit = false) {
     ref_cache: isPro ? (document.getElementById('pvRefCache')?.value || 'off') : 'off',
     crf: isPro ? Math.round(numOr(document.getElementById('pvCrf').value, 16)) : 16,
     pix_fmt: isPro ? document.getElementById('pvPixFmt').value : 'yuv420p',
-    prompt: vsub === 'shots' ? '' : state.video.prompt,
+    prompt: vsub === 'shots' ? '' : (vsub === 'seq' ? (window.SeqUI?.summaryPrompt() || '') : state.video.prompt),
+    seq: vsub === 'seq' ? (window.SeqUI?.payload(forSubmit) || null) : null,  // Local: 多段
     prompt_neg: carrySampling ? (document.getElementById('pvNeg')?.value || '') : '',
     keep_raw_prompt: isPro ? document.getElementById('pvKeepRaw').checked : false,
     video_submode: vsub,
@@ -639,14 +644,14 @@ function _pqBuildVideoPayload(forSubmit = false) {
     denoise: vsub === 'inpaint' ? (Number(state.video.denoise) || 0.85) : 0.85,
     diff_diffusion: vsub === 'inpaint' ? (state.video.diffDiffusion || 'auto') : 'auto',
     facefix: vsub === 'inpaint' ? !!state.video.facefix : false,
-    refmods: (vsub !== 'dub' && (vsub !== 'shots' || isShotsRefmod)) ? _normalizeRefmodItems(state.video.refmods) : [],
+    refmods: (vsub !== 'dub' && vsub !== 'seq' && (vsub !== 'shots' || isShotsRefmod)) ? _normalizeRefmodItems(state.video.refmods) : [],
     shots: cleanShots,
     shots_follow_first: state.video.shotsFollowFirst !== false,
     shots_split_export: !!state.video.shotsSplitExport,
     aspect: state.video.aspect,
     mp: state.video.mp,
     size: state.video.aspect === 'custom' ? getActiveCanvasSize('video') : '',
-    seconds: state.video.seconds,
+    seconds: vsub === 'seq' ? Math.max(1, window.SeqUI?.totalSeconds() || 5) : state.video.seconds,  // Local: 多段
     sampler: carrySampling ? document.getElementById('pvSampler').value : 'auto',
     steps: carrySampling ? Math.round(numOr(document.getElementById('pvSteps').value, 0)) : 0,
     cfg: carrySampling ? (Number(document.getElementById('pvCfg').value) || 1.0) : 1.0,
@@ -690,7 +695,7 @@ function _pqBuildImagePayload() {
     image_submode: imgSub,
     checkpoint: isPro ? document.getElementById('piCkpt').value : 'auto',
     lora: state.image.lora, lora_strength: state.image.loraStr,
-    extra_loras: isPro ? _serializeExtraLoras('image') : [],
+    extra_loras: _serializeExtraLoras('image'),  // Local: beginner rows too
     image_vae: isPro ? document.getElementById('piImgVae').value : 'auto',
     text_encoder: isPro ? document.getElementById('piTextEnc').value : '',
     prompt: state.image.prompt,
@@ -745,6 +750,10 @@ function _pqValidateVideo() {
   }
   if (vsub === 'extend' && !state.video.extendPath) return '视频续写模式请先上传前续视频片段 (--extend)';
   if (vsub === 'dub' && !state.video.dubPath) return '无损配音模式请先上传待配音原视频 (--dub)';
+  if (vsub === 'seq') {  // Local: 多段
+    const msgs = window.SeqUI ? window.SeqUI.validate() : ['多段编辑器没加载'];
+    return msgs.length ? (msgs.length > 1 ? `${msgs[0]}（还有 ${msgs.length - 1} 处）` : msgs[0]) : '';
+  }
   if (vsub === 'shots') {
     if (!(state.video.shots || []).some(s => (s.prompt || '').trim())) return '请至少填写第 1 镜的分镜提示词';
   } else if (!state.video.prompt.trim()) {
@@ -1243,10 +1252,7 @@ export async function submitGeneration(skipWarningConfirm = false, queueMode = f
       body: JSON.stringify({ task, mode, fresh: true, params: buildTaskPayload(false) })
     });
     renderConflictsAndVram(pre);
-    if (pre.has_errors || (pre.has_warnings && !skipWarningConfirm)) {
-      openPreflightModal(pre);
-      return;
-    }
+    // Local: the pre-run check never pops up or stops a run; conflicts only show in the log.
 
     const wasBusy = !!(queueSnap?.active || appStatus?.task?.running || (!queueSnap?.paused && (queueSnap?.pending_count || 0) > 0));
     const res = await callApiJson(entry.endpoint, { method: 'POST', body: JSON.stringify(buildTaskPayload(true)) });

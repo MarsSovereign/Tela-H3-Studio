@@ -19,7 +19,11 @@
 <link rel="stylesheet" href="/static/css/components.css" />
 <link rel="stylesheet" href="/static/css/modals-workspaces.css" />
 <link rel="stylesheet" href="/static/i18n.css" />
+<link rel="stylesheet" href="/static/mars-local.css" /><!-- Local -->
+<link rel="stylesheet" href="/static/segments.css" /><!-- Local: 多段 -->
 <script src="/static/i18n.js"></script>
+<script src="/static/mars-local.js"></script><!-- Local -->
+<script src="/static/segments.js"></script><!-- Local: 多段 -->
 </head>
 <body>
 
@@ -297,6 +301,7 @@
               <select id="bSwapLora" onchange="syncSwapField('lora', this.value)" style="flex:1;"></select>
               <input type="number" id="bSwapLoraStr" class="mono" value="1.0" step="0.1" min="0" max="2.0" style="width:66px;" title="LoRA 强度" oninput="syncSwapField('loraStr', this.value)" />
             </div>
+            <div class="xlora" data-fam="swap"></div>
           </div>
         </div>
         <div>
@@ -538,6 +543,7 @@
             <select id="bVidLora" onchange="syncVidField('lora', this.value)" style="flex:1;"></select>
             <input type="number" id="bVidLoraStr" class="mono" value="1.0" step="0.1" min="0" max="2.0" style="width:66px;" title="LoRA 强度" oninput="syncVidField('loraStr', this.value)" />
           </div>
+            <div class="xlora" data-fam="video"></div>
         </div>
         <div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;">
@@ -673,6 +679,7 @@
             <select id="bImgLora" onchange="syncImgField('lora', this.value)" style="flex:1;"></select>
             <input type="number" id="bImgLoraStr" class="mono" value="0.8" step="0.1" min="0" max="2.0" style="width:66px;" title="LoRA 强度" oninput="syncImgField('loraStr', this.value)" />
           </div>
+            <div class="xlora" data-fam="image"></div>
         </div>
         <div>
           <div class="lbl">参考图色彩匹配 (<code class="mono">--color-match</code>)</div>
@@ -960,15 +967,17 @@
         </div>
         <div class="stack" style="gap:10px;">
           <div class="seg" id="pVidSubSeg">
-            <button class="seg-item active" data-val="standard" onclick="setVidSubmode('standard')">文生 / 单图</button>
-            <button class="seg-item" data-val="multiref" onclick="setVidSubmode('multiref')">多参合拍</button>
-            <button class="seg-item" data-val="fl2va" onclick="setVidSubmode('fl2va')">首尾帧</button>
+            <button class="seg-item" data-val="seq" onclick="setVidSubmode('seq')">多段 (每段 文生/首帧/首尾帧/多参考 · 尾帧承接)</button><!-- Local: 多段 replaces the 4 modes below -->
+            <button class="seg-item hidden" data-val="standard" onclick="setVidSubmode('standard')">文生 / 单图</button>
+            <button class="seg-item hidden" data-val="multiref" onclick="setVidSubmode('multiref')">多参合拍</button>
+            <button class="seg-item hidden" data-val="fl2va" onclick="setVidSubmode('fl2va')">首尾帧</button>
             <button class="seg-item" data-val="inpaint" onclick="setVidSubmode('inpaint')">局部重绘</button>
-            <button class="seg-item" data-val="shots" onclick="setVidSubmode('shots')">故事板</button>
+            <button class="seg-item hidden" data-val="shots" onclick="setVidSubmode('shots')">故事板</button>
             <button class="seg-item" data-val="extend" onclick="setVidSubmode('extend')">视频续写</button>
             <button class="seg-item" data-val="dub" onclick="setVidSubmode('dub')">无损配音</button>
           </div>
           <div class="sub" id="pVidSubmodeHint" style="margin:-4px 0 2px;">适用：纯文生视频，或单张参考图延展生成（I2VA）。</div>
+          <div id="pv-seq-box" class="hidden"></div><!-- Local: 多段 -->
           <div id="pv-std-box">
             <div class="drop" id="pVidRefDrop" onclick="pickFile('vidSingle')">
               <div style="font-size:12.5px;font-weight:600;">+ 首帧 / 单图参考（可选，不传则纯文生）</div>
@@ -1216,6 +1225,14 @@
                 </select>
               </div>
             </div>
+            <div id="pvAudioLockWrap">
+              <div class="lbl">对白锁定区间（秒，可选）</div>
+              <div style="display:flex;gap:6px;align-items:center;" title="只对外部音轨或继承原声生效：区间内原音逐采样保留，区间外重新生成环境声和音效">
+                <input type="number" id="pvAudioLockA" class="mono" min="0" step="0.1" placeholder="起" oninput="schedulePreview()" />
+                <span class="sub">–</span>
+                <input type="number" id="pvAudioLockB" class="mono" min="0" step="0.1" placeholder="止" oninput="schedulePreview()" />
+              </div>
+            </div>
           </div>
           <div class="g2 hidden" id="pvWinManualRow">
             <div><div class="lbl">窗口帧数 (17k+5 网格)</div><input type="number" class="mono" id="pvWinF" value="141" min="73" step="17" onchange="snapWindowInputs('pv')" oninput="schedulePreview()" /></div>
@@ -1259,7 +1276,7 @@
       <section class="card" id="pv-4">
         <div class="pipe-hd">
           <div class="step-t"><span class="pipe-tag mono">04</span>采样微调与防冲突</div>
-          <label class="expert-pill" id="pvExpertPill" title="关闭时自动联动清空冲突参数；开启后允许自由混搭实验（仍拦截必崩硬冲突）">
+          <label class="expert-pill hidden" id="pvExpertPill" title="关闭时自动联动清空冲突参数；开启后允许自由混搭实验（仍拦截必崩硬冲突）">
             <input type="checkbox" id="pvExpertOverride" onchange="toggleExpertOverride(this.checked)" style="width:auto;margin:0;" />
             <span id="pvExpertLbl">防呆联动中</span>
           </label>
@@ -1825,6 +1842,14 @@
                 <option value="generate">AI 重新配音</option>
                 <option value="none">静音</option>
               </select>
+            </div>
+            <div id="psAudioLockWrap">
+              <div class="lbl">对白锁定区间（秒，可选）</div>
+              <div style="display:flex;gap:6px;align-items:center;" title="只对外部音轨或继承原声生效：区间内原音逐采样保留，区间外重新生成环境声和音效">
+                <input type="number" id="psAudioLockA" class="mono" min="0" step="0.1" placeholder="起" oninput="schedulePreview()" />
+                <span class="sub">–</span>
+                <input type="number" id="psAudioLockB" class="mono" min="0" step="0.1" placeholder="止" oninput="schedulePreview()" />
+              </div>
             </div>
             <div>
               <div class="lbl">长视频分窗模式</div>
@@ -2918,7 +2943,7 @@
           <button class="btn btn-sm" onclick="browseFolder('cfgModelsDir')">浏览</button>
         </div>
       </div>
-        <div class="sw-row">
+        <div class="sw-row hidden"><!-- Local: always on; it is how tela finds models in the extra folders -->
           <span>允许只读复用 ComfyUI 目录已有 H3 模型 (<code class="mono">COMFYUI_MODELS</code>)</span>
           <label class="sw"><input type="checkbox" id="cfgComfyFallback" checked /><span class="sw-bg"></span></label>
         </div>
@@ -2984,6 +3009,11 @@
             <span class="vtcard-t">最高激进</span>
             <span class="vtcard-v mono" id="vtHighVal">-- GB</span>
             <span class="vtcard-s">清后台冲极速</span>
+          </button>
+          <button type="button" class="vtcard" data-mode="full" onclick="selectVramBudgetMode('full')">
+            <span class="vtcard-t">不限制</span>
+            <span class="vtcard-v mono">100%</span>
+            <span class="vtcard-s">独显专跑 AI</span>
           </button>
           <button type="button" class="vtcard" data-mode="custom" onclick="selectVramBudgetMode('custom')">
             <span class="vtcard-t">手动自定义</span>
@@ -3077,7 +3107,10 @@
             <label style="font-size:12px;color:var(--ink-2);display:flex;align-items:center;gap:6px;cursor:pointer;">
               <input type="checkbox" id="cfgLlmAuto" checked /> 上传换人素材后自动触发 AI 识别
             </label>
-            <button class="btn btn-sm btn-blue" onclick="testLlmConn(this)">测试连通性</button>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-sm" onclick="useClaudeCode()" data-i18n-skip>Claude Code</button>
+              <button class="btn btn-sm btn-blue" onclick="testLlmConn(this)">测试连通性</button>
+            </div>
           </div>
           <div class="sub" id="cfgLlmStatus"></div>
         </div>

@@ -146,7 +146,9 @@ class ModelRegistryV051Tests(unittest.TestCase):
 
             scan = model_registry.scan_models_directory(primary, gpu_cc=89, extra_roots=[comfy])
             self.assertTrue(
-                any(d["filename"] == "minimax-h3-ref2va-int4.safetensors" and d.get("from_fallback") for d in scan["available_dit"]),
+                # Extra-folder files go to tela by absolute path and show their bare name.
+                any(Path(d["filename"]).name == "minimax-h3-ref2va-int4.safetensors" and Path(d["abs_path"]).is_file()
+                    and d.get("from_fallback") for d in scan["available_dit"]),
                 scan["available_dit"],
             )
             cat_by_id = {c["id"]: c for c in scan["catalog"]}
@@ -538,7 +540,8 @@ class AntiRepetitionAndReleaseV041Tests(unittest.TestCase):
                 # Unsplit long video -> L4 error + 1-click AI split fix
                 req_bad = studio_app.VideoGenReq(prompt="One continuous shot", seconds=sec, window_mode="auto")
                 bad_plan = studio_app.compile_video_plan(req_bad, cfg, doc, is_preview=True)
-                self.assertTrue(bad_plan["has_errors"], bad_plan["conflicts"])
+                # Local: checks are advisory only, so the conflict is reported but never blocks.
+                self.assertFalse(bad_plan["has_errors"], bad_plan["conflicts"])
                 self.assertTrue(any(c["id"] == "long_video_requires_prompt_beats" and c["hard"] for c in bad_plan["conflicts"]))
 
                 # Properly split with recommended || beats -> valid multi-window with <=209f per window
@@ -627,6 +630,12 @@ class AntiRepetitionAndReleaseV041Tests(unittest.TestCase):
             self.assertTrue(
                 any(c["id"] == "shot_ref_frame_mutex" and c["hard"] for c in bad_plan["conflicts"]),
                 bad_plan["conflicts"],
+            )
+            # tela v0.5.12+ hybrid keyframes: the same storyboard is allowed.
+            hybrid_plan = studio_app.compile_video_plan(bad_req, cfg, _dummy_doc(tela_version="0.5.18"), is_preview=True)
+            self.assertFalse(
+                any(c["id"] == "shot_ref_frame_mutex" for c in hybrid_plan["conflicts"]),
+                hybrid_plan["conflicts"],
             )
 
 

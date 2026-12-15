@@ -1,0 +1,304 @@
+# -*- coding: utf-8 -*-
+"""Mars's local Studio additions, kept in one module so upstream merges only touch a few hook lines.
+
+Every upstream file that uses something here imports it as ``from studio import local_ext as _lx`` and the
+call site is marked ``# Local:``. See memory note studio-local-changes for what must survive merges.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import struct
+from pathlib import Path
+from typing import Any
+
+from studio.core.context import DEFAULT_CONTEXT, app_attr
+
+
+def _root_dir() -> Path:
+    return app_attr("ROOT_DIR", DEFAULT_CONTEXT.ROOT_DIR)
+
+
+# ------------------------------------------------------------------ model folders (ours primary + extras)
+def _pin_model_roots(cfg: dict[str, Any]) -> None:
+    """Keep every model folder usable at once: tela's own models/ stays primary, and whichever control
+    sets models_dir to another folder adds that folder to extra_models_dirs (upstream's list since v0.4.12)
+    instead of hiding our own. Our pre-v0.4.12 key `extra_model_dirs` is migrated into it."""
+    own = _root_dir() / "models"
+    extras = [str(d).strip() for d in cfg.get("extra_models_dirs") or []]
+    extras += [str(d).strip() for d in cfg.pop("extra_model_dirs", None) or []]
+    extras.append(str(cfg.pop("comfyui_models_dir", "") or "").strip())  # pre-list setting
+    chosen = str(cfg.get("models_dir") or "").strip()
+    if own.is_dir() and chosen:
+        extras.append(chosen)
+        cfg["models_dir"] = str(own)
+    seen = {os.path.normcase(str(Path(cfg["models_dir"]).resolve()))} if cfg.get("models_dir") else set()
+    cfg["extra_models_dirs"] = []
+    for d in extras:
+        key = os.path.normcase(str(Path(d).resolve())) if d else ""
+        if key and key not in seen:
+            seen.add(key)
+            cfg["extra_models_dirs"].append(d)
+    cfg["comfyui_fallback"] = True
+
+
+def _comfy_models_dir(cfg: dict[str, Any]) -> str:
+    """The one extra folder tela itself searches by bare name ($COMFYUI_MODELS); it loads the VAEs that way,
+    so prefer a folder that has them. Files in every extra folder are passed to tela by absolute path."""
+    dirs = _extra_model_dirs(cfg)
+    vae = "vae/minimax_h3_video_vae_int8_convrot.safetensors"
+    return str(next((d for d in dirs if (d / vae).is_file()), dirs[0])) if dirs else ""
+
+
+def _extra_model_dirs(cfg: dict[str, Any]) -> list[Path]:
+    return [Path(d) for d in cfg.get("extra_models_dirs") or [] if Path(d).is_dir()]
+
+
+def _models_cli_flags(cfg: dict[str, Any], models_dir: str) -> list[str]:
+    """tela treats --models as strict single-root isolation, which disables $COMFYUI_MODELS.
+    With a fallback root configured, the primary root goes through $TELA_MODELS instead."""
+    return [] if _comfy_models_dir(cfg) else ["--models", models_dir]
+
+
+# ------------------------------------------------------------------ doctor text fallback
+def _doctor_from_text(out: str) -> dict[str, Any] | None:
+    """Minimal `doctor --json` equivalent read from the human-readable `tela doctor` report."""
+    title = re.search(r"tela doctor\s+v(\S+) \(abi v(\d+)\)", out)
+    if not title:
+        return None
+    data: dict[str, Any] = {"version": title[1], "abi_version": int(title[2])}
+    build = re.search(r"build\s+CUDA (\S+) \| l2_hints=(on|off)", out)
+    if build:
+        data["build"] = {"cuda_toolkit": build[1], "l2_hints": build[2] == "on"}
+    gpu = re.search(r"gpu\s+.+? \(sm_(\d+)\) \| [\d.]+ GB / [\d.]+ GB free \| (\w+)", out)
+    if gpu:
+        data["gpu"] = {"cc": int(gpu[1]), "support": gpu[2]}
+    return data
+
+
+# ------------------------------------------------------------------ Plato Key (UI hidden) + dialogue audio lock
+def _local_model_roots(cfg: dict[str, Any]) -> list[Path]:
+    roots: list[Path] = []
+    seen: set[str] = set()
+    for raw in [cfg.get("models_dir") or "", str(_root_dir() / "models"), *(cfg.get("extra_models_dirs") or [])]:
+        if raw and Path(raw).is_dir():
+            key = os.path.normcase(str(Path(raw).resolve()))
+            if key not in seen:
+                seen.add(key)
+                roots.append(Path(raw))
+    return roots
+
+
+# tela reads keys from plato_keys/; ComfyUI's H3 text-encoder nodes keep theirs in clip_projections/ or platos_key/.
+_PLATO_KEY_DIRS = ("plato_keys", "clip_projections", "platos_key")
+_QWEN3VL_SIZE_BY_HIDDEN = {2048: "2B", 2560: "4B", 4096: "8B", 5120: "32B"}
+
+
+def _local_plato_key_files(cfg: dict[str, Any]) -> list[Path]:
+    seen: set[str] = set()
+    out: list[Path] = []
+    for root in _local_model_roots(cfg):
+        for sub in _PLATO_KEY_DIRS:
+            folder = root / sub
+            if not folder.is_dir():
+                continue
+            for f in sorted(folder.rglob("*.safetensors")):
+                key = os.path.normcase(str(f.resolve()))
+                if key not in seen:
+                    seen.add(key)
+                    out.append(f)
+    return out
+
+
+def _local_st_header(path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    with open(path, "rb") as fh:
+        n = struct.unpack("<Q", fh.read(8))[0]
+        if n <= 0 or n > 64 * 1024 * 1024:
+            raise ValueError("not a safetensors file")
+        header = json.loads(fh.read(n))
+    meta = header.pop("__metadata__", {}) or {}
+    return header, meta
+
+
+def _local_inspect_plato_key(path: Path) -> dict[str, Any]:
+    """Reads a key's schema the way tela's --plato-key does (docs/cli.md, v0.5.19) and says whether tela can load it."""
+    info: dict[str, Any] = {"donor": "", "d_source": 0, "ok": False, "reason": ""}
+    try:
+        h, meta = _local_st_header(path)
+    except Exception as e:
+        info["reason"] = f"读不了文件头：{e}"
+        return info
+    d_src = d_tgt = 0
+    if "weight" in h and "mu_x" in h and "mu_y" in h:
+        d_tgt, d_src = (h["weight"].get("shape") or [0, 0])[:2]
+    elif "R" in h and "donor_mean" in h and "target_mean" in h:
+        d_src, d_tgt = (h["R"].get("shape") or [0, 0])[:2]
+    else:
+        info["reason"] = "不是 Plato Key（没有 weight/mu_x/mu_y 或 R/donor_mean/target_mean）"
+        return info
+    info["d_source"] = int(d_src)
+    info["donor"] = _QWEN3VL_SIZE_BY_HIDDEN.get(int(d_src), "")
+    if any(k.startswith("te_lora.") for k in h) or str(meta.get("donor_layers") or "").count(",") > 0:
+        info["reason"] = "ComfyUI H3-Text-Encoders 的 PK-LoRA 多层 key（多层拼接 + 编码器 LoRA），tela 只支持单层投影"
+    elif int(d_tgt) != 5120:
+        info["reason"] = f"输出维度 {d_tgt}，不是 H3 的 5120"
+    elif not info["donor"] or info["donor"] == "32B":
+        info["reason"] = f"输入维度 {d_src} 对不上任何 Qwen3-VL 2B/4B/8B 编码器"
+    else:
+        info["ok"] = True
+    return info
+
+
+def _local_inspect_small_encoder(path: Path) -> dict[str, Any] | None:
+    """Qwen3-VL 2B/4B/8B encoders (file or Hugging Face folder) for use with a Plato Key; None if not one."""
+    info: dict[str, Any] = {"size": "", "hidden": 0, "ok": True, "reason": ""}
+    try:
+        if path.is_dir():
+            cfg_json = json.loads((path / "config.json").read_text(encoding="utf-8"))
+            text_cfg = cfg_json.get("text_config") or cfg_json
+            if "qwen3" not in str(cfg_json.get("model_type") or "").lower():
+                return None
+            info["hidden"] = int(text_cfg.get("hidden_size") or 0)
+        else:
+            h, _ = _local_st_header(path)
+            emb = h.get("model.embed_tokens.weight") or h.get("model.language_model.embed_tokens.weight")
+            if not emb:
+                return None
+            info["hidden"] = int((emb.get("shape") or [0, 0])[1])
+            if any(".linear_attn." in k for k in h):
+                # Qwen3.5 (hybrid linear attention) shares the 8B width but is not a Qwen3-VL model.
+                return {"size": "", "family": "Qwen3.5", "hidden": info["hidden"], "ok": False,
+                        "reason": "Qwen3.5 不是 Qwen3-VL，tela 不支持"}
+            dtypes = {str(v.get("dtype")) for v in h.values() if isinstance(v, dict)}
+            cq = h.get("model.embed_tokens.comfy_quant") or h.get("model.language_model.embed_tokens.comfy_quant")
+            if cq:
+                off = cq.get("data_offsets") or [0, 0]
+                with open(path, "rb") as fh:
+                    n = struct.unpack("<Q", fh.read(8))[0]
+                    fh.seek(8 + n + off[0])
+                    if b'"convrot": true' in fh.read(off[1] - off[0]):
+                        info["ok"] = False
+                        info["reason"] = "ComfyUI convrot 旋转量化，tela 读到会直接报错"
+            if info["ok"] and any(d.startswith("F8") for d in dtypes):
+                info["ok"] = False
+                info["reason"] = "FP8 权重，tela 文档只列了 BF16/INT8/INT4/NVFP4，大概率读不了"
+    except Exception:
+        return None
+    size = _QWEN3VL_SIZE_BY_HIDDEN.get(info["hidden"], "")
+    if not size or size == "32B":
+        return None
+    info["size"] = size
+    info["family"] = "Qwen3-VL"
+    return info
+
+
+def _local_small_text_encoders(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for root in _local_model_roots(cfg):
+        folder = root / "text_encoders"
+        if not folder.is_dir():
+            continue
+        cands = [p for p in folder.rglob("*.safetensors") if "qwen" in p.name.lower() and p.stat().st_size > 500 * 1024**2]
+        cands += [p for p in folder.iterdir() if p.is_dir() and (p / "config.json").is_file()]
+        for p in sorted(cands):
+            key = os.path.normcase(str(p.resolve()))
+            if key in seen:
+                continue
+            seen.add(key)
+            info = _local_inspect_small_encoder(p)
+            if not info:
+                continue
+            size_b = sum(f.stat().st_size for f in p.glob("*.safetensors")) if p.is_dir() else p.stat().st_size
+            out.append({"name": p.name, "path": str(p), "size_gb": round(size_b / 1024**3, 2), **info})
+    return out
+
+
+def _local_extra_flags(req: Any, cfg: dict[str, Any], available_loras: list[dict[str, Any]], checkpoint: str) -> list[str]:
+    flags: list[str] = []
+    # Extra LoRAs are compiled by upstream's _normalize_extra_loras (v0.4.11); only the Plato Key is ours.
+    pk = str(getattr(req, "plato_key", "") or "").strip()
+    if pk and pk.lower() != "none":
+        hit = Path(pk) if Path(pk).is_absolute() else next((f for f in _local_plato_key_files(cfg) if f.name == pk), None)
+        flags += ["--plato-key", str(hit) if hit else pk]
+    return flags
+
+
+def _local_audio_window(audio_arg: str, req: Any) -> str:
+    """Appends tela's partial dialogue lock window (`<path|forced>:<start>s-<end>s`) when set."""
+    a = getattr(req, "audio_lock_start", None)
+    b = getattr(req, "audio_lock_end", None)
+    if a is None or b is None or not audio_arg or audio_arg in ("generate", "none", "auto"):
+        return audio_arg
+    try:
+        a, b = float(a), float(b)
+    except (TypeError, ValueError):
+        return audio_arg
+    if a < 0 or b <= a:
+        return audio_arg
+    return f"{audio_arg}:{a:g}s-{b:g}s"
+
+
+def basename_low(name: str) -> str:
+    """Model names may carry a sub-folder (MinimaxH3/x.safetensors); classify by the file name only."""
+    return re.split(r"[\\/]", name or "")[-1].lower()
+
+
+# ------------------------------------------------------------------ 多段 (mixed multi-segment) hooks
+def seq_dispatch(req: Any, cfg: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any] | None:
+    """Runs a 多段 sequence when the request is one; None means "not ours, carry on"."""
+    if not (getattr(req, "seq", None) and (getattr(req, "video_submode", "") or "").strip().lower() == "seq"):
+        return None
+    from studio import segments as _segs
+    from studio.compilers.media_grid import resolve_video_size, seconds_to_h3_frames
+    from studio.core.hardware_doctor import find_tool
+    from studio.services.generation_runner import _worker_gen_video
+    from studio.services.media_gallery import _record_last_run, _write_output_meta
+    from studio.task_queue import outputs_url, resolve_out_path
+
+    tasks = app_attr("TASKS")
+    out_dir = app_attr("OUTPUT_DIR", DEFAULT_CONTEXT.OUTPUT_DIR)
+    return _segs.run_sequence(req, cfg, doc, {
+        "log": tasks.log, "worker": app_attr("_worker_gen_video", _worker_gen_video),
+        "ffmpeg": find_tool("ffmpeg"), "ffprobe": find_tool("ffprobe"),
+        "output_dir": out_dir, "seconds_to_frames": seconds_to_h3_frames, "resolve_video_size": resolve_video_size,
+        "resolve_out_path": resolve_out_path, "outputs_url": lambda p: outputs_url(p, out_dir),
+        "write_meta": _write_output_meta, "record_last_run": _record_last_run,
+        "canceled": lambda: tasks.cancel_flag,
+        "model_roots": [d for d in [cfg.get("models_dir"), *(cfg.get("extra_models_dirs") or [])] if d],
+    })
+
+
+def seq_inject(plan: dict[str, Any], req: Any) -> None:
+    """Per-segment rewrite of the compiled tela command (continuation canvas/mask/audio)."""
+    inject = getattr(req, "seg_inject", None)
+    if not inject:
+        return
+    from studio import segments as _segs
+    plan["cmd"] = _segs.inject_cmd(list(plan["cmd"]), inject)
+    app_attr("TASKS").log("[seq] tela: " + " ".join(str(x) for x in plan["cmd"]))
+
+
+__all__ = [
+    "_root_dir",
+    "_pin_model_roots",
+    "_comfy_models_dir",
+    "_extra_model_dirs",
+    "_models_cli_flags",
+    "_doctor_from_text",
+    "_local_model_roots",
+    "_local_plato_key_files",
+    "_local_st_header",
+    "_local_inspect_plato_key",
+    "_local_inspect_small_encoder",
+    "_local_small_text_encoders",
+    "_local_extra_flags",
+    "_local_audio_window",
+    "basename_low",
+    "seq_dispatch",
+    "seq_inject",
+    "_PLATO_KEY_DIRS",
+    "_QWEN3VL_SIZE_BY_HIDDEN",
+]

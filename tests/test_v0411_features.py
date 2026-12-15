@@ -225,7 +225,8 @@ class V0411FeatureTests(unittest.TestCase):
             )
             accel_cids = {c["id"]: c for c in accel_stack_plan["conflicts"]}
             self.assertIn("multi_accel_lora_stack", accel_cids)
-            self.assertEqual(accel_cids["multi_accel_lora_stack"]["severity"], "error")
+            # Local: conflicts are advisory only (Mars), so the stacking check warns instead of blocking.
+            self.assertEqual(accel_cids["multi_accel_lora_stack"]["severity"], "warn")
 
             accel_expert_plan = studio_app.compile_video_plan(
                 studio_app.VideoGenReq(

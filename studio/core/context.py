@@ -104,6 +104,9 @@ class StudioContext:
     def from_studio_dir(cls, studio_dir: Path | None = None) -> "StudioContext":
         s_dir = (studio_dir or Path(__file__).resolve().parent.parent).resolve()
         r_dir = s_dir.parent
+        # Local: resolve() follows a junctioned studio/ back to its git checkout; the launchers export the real tela root.
+        if studio_dir is None and os.environ.get("TELA_ROOT_DIR"):
+            r_dir = Path(os.environ["TELA_ROOT_DIR"]).absolute()
         b_dir = r_dir / "bin"
         out_dir = r_dir / "outputs"
         return cls(

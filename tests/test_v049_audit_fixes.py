@@ -1371,7 +1371,8 @@ class Round2DefectTests(unittest.TestCase):
                     any(c["id"] == "pcrg_invalid_params" and c["hard"] for c in plan["conflicts"]),
                     f"{bad}: {plan['conflicts']}",
                 )
-                self.assertFalse(plan["ok"], bad)
+                # Local: conflicts are advisory only (Mars); the plan still runs, with ref_tokens reset to full.
+                self.assertTrue(plan["ok"], bad)
                 self.assertEqual(plan["effective"]["ref_tokens"], "full")
 
             # Sanity: the canonical form still passes

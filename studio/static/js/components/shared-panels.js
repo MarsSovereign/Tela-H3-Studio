@@ -149,13 +149,13 @@ export function buildGroupedLoraHtml(loras, wantRole, allowAuto, isNativeImage =
   }
   if (good.length) {
     html += `<optgroup label="✓ 匹配当前底座">` +
-      good.map(l => `<option value="${esc(l.filename)}" data-i18n-skip>${esc(l.filename)} (${l.size_gb}G)</option>`).join('') +
+      good.map(l => `<option value="${esc(l.filename)}" data-i18n-skip>${esc(l.display || l.filename)} (${l.size_gb}G)</option>`).join('') +
       `</optgroup>`;
   }
   if (bad.length) {
     const grpLbl = isNativeImage ? '⚠ 视频加速 LoRA（原生生图不适用）' : `⚠ 跨线 LoRA（非 ${String(wantRole).toUpperCase()}）`;
     html += `<optgroup label="${esc(grpLbl)}">` +
-      bad.map(l => `<option value="${esc(l.filename)}"${expertOverride ? '' : ' disabled'} data-i18n-skip>${esc(l.filename)} (${l.size_gb}G)</option>`).join('') +
+      bad.map(l => `<option value="${esc(l.filename)}"${expertOverride ? '' : ' disabled'} data-i18n-skip>${esc(l.display || l.filename)} (${l.size_gb}G)</option>`).join('') +
       `</optgroup>`;
   }
   return html;
@@ -174,14 +174,15 @@ export function populateModelSelectors() {
 
   const optDit = (list, autoLabel) =>
     `<option value="auto">${esc(autoLabel)}</option>` +
-    list.map(d => `<option value="${esc(d.filename)}" data-i18n-skip>${esc(d.filename)} (${d.precision.toUpperCase()} · ${d.size_gb}G)</option>`).join('');
+    list.map(d => `<option value="${esc(d.filename)}" data-i18n-skip>${esc(d.display || d.filename)} (${d.precision.toUpperCase()} · ${d.size_gb}G)</option>`).join('');
 
   // L1 hard rule: Video & Image exclude Viggle Remake checkpoints; Video & Swap exclude image-only checkpoints
   _spFillKeep('pvCkpt', optDit(videoDits, '自动选择最佳视频底座'), 'auto');
   _spFillKeep('psCkpt', optDit(swapDits, '自动匹配当前换人/编辑底座'), 'auto');
   _spFillKeep('piCkpt', optDit(imgDits, '自动（默认优先 H3-Image，未装时自动降级视频底座）'), 'auto');
 
-  const teHtml = `<option value="">默认 Qwen3-VL 32B INT8</option>` +
+  // Local: the bare default only resolves to official filenames; offer it only when one is installed.
+  const teHtml = (tes.length && !tes.some(t => t.is_official) ? '' : `<option value="">默认 Qwen3-VL 32B INT8</option>`) +
     tes.map(t => `<option value="${esc(t.filename)}">${esc(t.label)} (${t.size_gb}G)</option>`).join('');
   ['pvTextEnc', 'psTextEnc', 'piTextEnc'].forEach(id => _spFillKeep(id, teHtml, ''));
 
@@ -191,11 +192,11 @@ export function populateModelSelectors() {
   _spFillKeep('piImgVae', vaeHtml, 'auto');
 
   const dwdHtml = `<option value="">不使用 DWD</option>` +
-    dwds.map(d => `<option value="${esc(d.filename)}" data-i18n-skip>${esc(d.filename)}</option>`).join('');
+    dwds.map(d => `<option value="${esc(d.filename)}" data-i18n-skip>${esc(d.display || d.filename)}</option>`).join('');
   _spFillKeep('pvDwd', dwdHtml, '');
 
   const cleanLoras = loras.filter(l => l.role !== 'codecopsd' && l.role !== 'dwd_adapter');
-  _spFillKeep('pvLora2', `<option value="">无副 LoRA</option>` + cleanLoras.map(l => `<option value="${esc(l.filename)}" data-i18n-skip>${esc(l.filename)}</option>`).join(''), '');
+  _spFillKeep('pvLora2', `<option value="">无副 LoRA</option>` + cleanLoras.map(l => `<option value="${esc(l.filename)}" data-i18n-skip>${esc(l.display || l.filename)}</option>`).join(''), '');
   ['video', 'swap', 'image'].forEach(k => renderExtraLoras(k));
 
   const lus = m.available_latent_upscalers || [];
@@ -242,6 +243,12 @@ export function populateModelSelectors() {
 }
 
 export function renderExtraLoras(kind) {
+  const out = _upstreamRenderExtraLoras(kind);
+  globalThis.marsAfterRenderExtraLoras?.(kind);  // Local: search box + beginner rows
+  return out;
+}
+
+function _upstreamRenderExtraLoras(kind) {
   const boxId = kind === 'video' ? 'pvExtraLorasList' : (kind === 'swap' ? 'psExtraLorasList' : 'piExtraLorasList');
   const box = document.getElementById(boxId);
   if (!box) return;
@@ -295,6 +302,7 @@ export function updateExtraLora(kind, idx, field, val) {
   else row.file = String(val || '');
   if (kind === 'video') invokeAction('markProCustom');
   invokeAction('schedulePreview');
+  globalThis.marsAfterUpdateExtraLora?.(kind);  // Local
 }
 
 export function removeExtraLora(kind, idx) {
@@ -329,6 +337,12 @@ export function populateRefmodSelects() {
 }
 
 export function refreshCompatibilitySelects() {
+  const out = _upstreamRefreshCompatibilitySelects();
+  globalThis.marsAfterRefreshCompatibilitySelects?.();  // Local: beginner extra-LoRA rows
+  return out;
+}
+
+function _upstreamRefreshCompatibilitySelects() {
   const m = appStatus?.models || {};
   const loras = m.available_loras || [];
   const cc = appStatus?.env?.doctor?.gpu_cc || 0;
@@ -589,6 +603,8 @@ export function updateStepSummaries() {
     const imgCnt = (state.video.firstPath ? 1 : 0) + (state.video.lastPath ? 1 : 0)
       + (state.video.shots || []).filter(s => s.first_frame || s.last_frame).length;
     vidParts.push(`故事板 ${shCnt}镜` + (imgCnt ? ` · ${imgCnt}图` : ''));
+  } else if (state.video.submode === 'seq') {  // Local: 多段
+    vidParts.push(`多段 ${window.SeqUI ? document.querySelectorAll('#pv-seq-box .sq-card').length : 0}段`);
   } else if (state.video.submode === 'inpaint') {
     vidParts.push(state.video.canvasPath ? '底板 ✓' : '待选底板');
   } else if (state.video.submode === 'extend') {
@@ -598,7 +614,7 @@ export function updateStepSummaries() {
   } else {
     vidParts.push(state.video.singlePath ? '单图 ✓' : '纯文生');
   }
-  if (state.video.submode !== 'shots') vidParts.push(state.video.prompt?.trim() ? '提示词 ✓' : '待写词');
+  if (state.video.submode !== 'shots' && state.video.submode !== 'seq') vidParts.push(state.video.prompt?.trim() ? '提示词 ✓' : '待写词');
   if (state.video.controlnet && state.video.controlnet !== 'off') vidParts.push('CN');
   setCardSummary('pv-2', vidParts.join(' · '));
   const vSize = getActiveCanvasSize('video');

@@ -56,8 +56,10 @@ class ModelReadinessTests(unittest.TestCase):
             self.assertEqual(tela._plan_readiness(plan, "image"),
                              {"ready": False, "reasons": ["Missing checkpoint"]})
         self.assertFalse(plan["has_errors"])
-        with self.assertRaisesRegex(RuntimeError, "Missing checkpoint"):
+        # Local: runs are never blocked (Mars); the missing-model message goes to the task log instead.
+        with patch.object(tela.TASKS, "log") as log:
             tela._raise_if_plan_blocked(plan)
+        self.assertTrue(any("Missing checkpoint" in str(c.args[0]) for c in log.call_args_list))
 
     def test_partial_batch_reports_installed_failed_and_pending(self):
         targets = [

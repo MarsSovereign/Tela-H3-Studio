@@ -72,6 +72,9 @@ class CommonGenMixin(PostUpscalerMixin):
     lora2: str = ""
     lora2_strength: float = 1.0
     extra_loras: list[dict[str, Any]] = []
+    plato_key: str = ""  # Local: Plato Key (UI hidden)
+    audio_lock_start: float | None = None  # Local: dialogue audio lock window
+    audio_lock_end: float | None = None
     text_encoder: str = ""
     dit_quant: str = "auto"
     attn_quant: str = "auto"
@@ -187,7 +190,7 @@ class SettingsReq(MigratedModel):
     models_dir: str | None = None
     gpu_device: int | None = None
     vram_policy: str | None = None
-    vram_budget_mode: str | None = None  # recommended | low | high | custom
+    vram_budget_mode: str | None = None  # recommended | low | high | full | custom
     vram_budget_custom_gb: float | None = None
     ram_budget_mode: str | None = None  # auto | custom
     ram_budget_custom_gb: float | None = None
@@ -351,6 +354,8 @@ class VideoGenReq(VideoSwapSharedMixin, PromptInpaintMixin):
     cfg: float = 1.0
     spark_topk: float | None = None
     audio_mode: str = "generate"  # generate | forced | custom_file | none
+    seq: dict[str, Any] | None = None  # Local: 多段 sequence (studio/segments.py)
+    seg_inject: dict[str, Any] | None = None  # Local: per-segment tela cmd rewrite (canvas/mask/audio)
 
 
 class SwapGenReq(VideoSwapSharedMixin):

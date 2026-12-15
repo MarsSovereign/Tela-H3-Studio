@@ -597,7 +597,7 @@ VIGGLE_EDIT_KNOTS = "1.0,0.983607,0.96,0.923077,0.857143,0.705882,0.0"
 
 
 def infer_ckpt_precision(ckpt: str) -> str:
-    low = (ckpt or "").lower()
+    low = re.split(r"[\\/]", ckpt or "")[-1].lower()  # Local: classify by file name, not folder
     if "nvfp4" in low:
         return "nvfp4"
     if "int4" in low or "w4a4" in low or "w4a8" in low:
@@ -608,7 +608,7 @@ def infer_ckpt_precision(ckpt: str) -> str:
 
 
 def infer_ckpt_role(ckpt: str) -> str:
-    low = (ckpt or "").lower()
+    low = re.split(r"[\\/]", ckpt or "")[-1].lower()  # Local: classify by file name, not folder
     if "viggle" in low or "remake" in low:
         return "remake_edit" if "edit" in low else "remake_swap"
     if "image" in low:
@@ -792,7 +792,7 @@ def is_accel_lora(name: str) -> bool:
 
 
 def infer_lora_role(lora: str) -> str:
-    low = (lora or "").strip().lower()
+    low = re.split(r"[\\/]", (lora or "").strip())[-1].lower()  # Local: classify by file name
     if low in ("", "none", "auto"):
         return "any"
     if "codecopsd" in low:

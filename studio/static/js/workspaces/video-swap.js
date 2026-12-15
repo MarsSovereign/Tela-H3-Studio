@@ -8,6 +8,14 @@ import { callApiJson, callStartTaskWatch } from '../core/api-stream.js';
 import { _refreshChainedUpscaleUi, expandStep, getSwapCtaLabel, inferLoraFamilyJs, inferVideoTargetRoleJs, refreshCompatibilitySelects, refreshOom, renderExtraLoras, setMode, syncSparkReblockReuse, updateStepSummaries } from '../components/shared-panels.js';
 import { _dropDimPill, _normalizeRefmodItems, _refChipOrdHtml, attachRefReorderHandlers, captureDraftPrompt, openRefmodModal, pickFile, thumbAttrs } from '../components/media-prompt.js';
 
+// Local: never write back into the number box being typed in (mars-local.js); plain write when it isn't loaded.
+function _lxMirrorNum(id, val) {
+  if (globalThis._mirrorNumInput) return globalThis._mirrorNumInput(id, val);
+  const el = document.getElementById(id);
+  if (el) el.value = val;
+}
+
+
 function _vsGetI18n() {
   return typeof I18n !== 'undefined' ? I18n : globalThis.I18n;
 }
@@ -167,7 +175,7 @@ export function syncSwapField(field, val) {
     document.getElementById('bSwapLoraStr').classList.toggle('hidden', val === 'none');
   } else if (field === 'loraStr') {
     state.swap.loraStr = numOr(val, 1.0);
-    _vsSetValPair('bSwapLoraStr', 'psLoraStr', val);
+    _lxMirrorNum('bSwapLoraStr', val); _lxMirrorNum('psLoraStr', val);  // Local: keep the decimal point while typing
   } else if (field === 'blur') {
     const bm = ['none', 'head_only', 'full_body'].includes(val) ? val : 'none';
     state.swap.blurMode = bm;
@@ -542,11 +550,15 @@ export function setVidSubmode(sub) {
     shots: '适用：按镜头卡片拆分脚本；支持逐镜单独抽卡（单抽本镜）、接上镜尾帧或整条自动拆镜导出。',
     extend: '适用：上传前续视频片段无缝续写（--extend）；支持锚定尾帧数、接缝位置或开启 :soft 软引导。',
     dub: '适用：上传已有视频进行无损画质 AI 配音（--dub，直通 -c:v copy 仅合成 32kHz 同步立体声）。',
+    seq: '一段一段跑：每段可选文生/首帧/首尾帧/多参考，可接上一段最后几帧（画面和声音都接上），最后自动拼成一条。',  // Local: 多段
   };
   ['bVidSubmodeHint', 'pVidSubmodeHint'].forEach(hid => { const hEl = document.getElementById(hid); if (hEl) hEl.textContent = subHints[sub] || ''; });
-  const map = { std: 'standard', multi: 'multiref', fl: 'fl2va', inp: 'inpaint', shots: 'shots', ext: 'extend', dub: 'dub' };
+  const map = { std: 'standard', multi: 'multiref', fl: 'fl2va', inp: 'inpaint', shots: 'shots', ext: 'extend', dub: 'dub', seq: 'seq' };
   Object.keys(map).forEach(k => _vsToggleIds(['bv-' + k + '-box', 'pv-' + k + '-box'], map[k] !== sub));
-  _vsToggleIds(['bVidPromptCard', 'pVidPromptWrap'], sub === 'shots');
+  _vsToggleIds(['bVidPromptCard'], sub === 'shots');
+  _vsToggleIds(['pVidPromptWrap'], sub === 'shots' || sub === 'seq');  // Local: 多段 has a prompt per segment
+  document.body?.classList?.toggle('vid-seq', sub === 'seq');  // Local: 多段 hides global duration/window/RefMod
+  if (sub === 'seq') window.SeqUI?.render();  // Local: 多段
   updateVidRefmodVisibility();
   if (sub === 'shots') setShotsMode(state.video.shotsMode || 'frames', { silent: true });
   if (!expertOverride) {
@@ -1021,7 +1033,7 @@ export function snapWindowInputs(prefix) {
 }
 
 export function toggleExpertOverride(on, opts = {}) {
-  expertOverride = !!on;
+  expertOverride = true;  // Local: foolproof linkage stays off (recipes and saved prefs can't turn it back on)
   const pill = document.getElementById('pvExpertPill');
   const lbl = document.getElementById('pvExpertLbl');
   const chk = document.getElementById('pvExpertOverride');
@@ -1117,7 +1129,7 @@ export function syncVidField(field, val, opts = {}) {
     document.getElementById('bVidLoraStr').classList.toggle('hidden', val === 'none');
     if (!opts.skipAlign) alignSamplingForLora(val, !!opts.silent);
   }
-  if (field === 'loraStr') { state.video.loraStr = numOr(val, 1.0); _vsSetValPair('bVidLoraStr', 'pvLoraStr', val); }
+  if (field === 'loraStr') { state.video.loraStr = numOr(val, 1.0); _lxMirrorNum('bVidLoraStr', val); _lxMirrorNum('pvLoraStr', val); }  // Local
 
   const sz = getActiveCanvasSize('video');
   const f = secToFrames(state.video.seconds);

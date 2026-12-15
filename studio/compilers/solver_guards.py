@@ -182,7 +182,7 @@ def compute_vram_budget_presets(
 
     low_gb = max(min_custom, min(low_gb, rec_gb))
     high_gb = max(rec_gb, high_gb)
-    max_custom_gb = round(max(high_gb, total - (0.5 if total <= 13.5 else 1.3)), 1)
+    max_custom_gb = round(max(high_gb, total), 1)  # Local: custom may go up to the whole card
     return {
         "vram_total_gb": round(total, 1),
         "safe_vram_gb": safe,
@@ -215,8 +215,12 @@ def _compute_streaming_budget(
     )
     min_gb = float(presets["min_custom_gb"])
     bmode = (vram_budget_mode or "recommended").strip().lower()
-    if bmode not in ("recommended", "low", "high", "custom"):
+    if bmode not in ("recommended", "low", "high", "full", "custom"):  # Local: + full
         bmode = "recommended"
+
+    # Local: dedicated AI GPU, no ceiling and no safety margin (tela sizes itself)
+    if bmode == "full":
+        return "", 0.0, False, "full"
 
     # Explicit user custom GB safety line (always enforced!)
     if bmode == "custom" and float(vram_budget_custom_gb or 0.0) >= min_gb:
@@ -302,7 +306,7 @@ def evaluate_vram_and_window(
         resident_wt_gb = max(1.0, round(resident_wt_gb - 1.2, 1))
     n_beats = max(1, int(prompt_beats or 1))
 
-    safe_vram_gb = compute_safe_vram_gb(vram_total_gb, vram_free_gb)
+    safe_vram_gb = vram_total_gb if vram_budget_mode == "full" else compute_safe_vram_gb(vram_total_gb, vram_free_gb)  # Local
 
     def _est_act_gb(seg_dur: float) -> float:
         if is_image:
@@ -589,7 +593,7 @@ def _audit_extra_cli_args(extra_tokens: list[str], gpu_cc: int, tela_version: st
                 issues.append({
                     "id": "extra_quant_nvfp4_gpu",
                     "layer": "L0",
-                    "severity": "error",
+                    "severity": "warn",  # Local: advisory only
                     "hard": True,
                     "message": f"附加 CLI 中的 `--quant {nxt}` 仅支持 RTX 50 系 (sm_120+)，当前显卡 sm_{gpu_cc} 会直接崩溃。",
                     "fix_label": "清空附加参数",
@@ -599,7 +603,7 @@ def _audit_extra_cli_args(extra_tokens: list[str], gpu_cc: int, tela_version: st
                 issues.append({
                     "id": "extra_quant_fp8_ada",
                     "layer": "L0",
-                    "severity": "error",
+                    "severity": "warn",  # Local: advisory only
                     "hard": True,
                     "message": f"附加 CLI 中的 `--quant {nxt}` 需 RTX 40 系 Ada 及以上 (sm_89+)，当前显卡 sm_{gpu_cc} 不支持 FP8 注意力。",
                     "fix_label": "清空附加参数",
@@ -609,7 +613,7 @@ def _audit_extra_cli_args(extra_tokens: list[str], gpu_cc: int, tela_version: st
                 issues.append({
                     "id": "extra_quant_w4a4_sm90",
                     "layer": "L0",
-                    "severity": "error",
+                    "severity": "warn",  # Local: advisory only
                     "hard": True,
                     "message": f"附加 CLI 中的 `--quant {nxt}` 在 sm_{gpu_cc} (40/50 系) 已被硬件移除，会直接崩溃。",
                     "fix_label": "清空附加参数",
@@ -619,7 +623,7 @@ def _audit_extra_cli_args(extra_tokens: list[str], gpu_cc: int, tela_version: st
                 issues.append({
                     "id": "extra_quant_tile_removed",
                     "layer": "L0",
-                    "severity": "error",
+                    "severity": "warn",  # Local: advisory only
                     "hard": True,
                     "message": f"附加 CLI 中的 `--quant {nxt}` 已在 tela v0.4.16+ 移除（现已默认使用无缝羽化解码），继续传入会报错。",
                     "fix_label": "清空附加参数",
@@ -655,7 +659,8 @@ def _add_conflict(
     expert_override: bool = False,
 ) -> None:
     eff_sev = severity
-    if severity == "error" and not hard and expert_override:
+    # Local: all checks are advisory only, Mars runs his own params; nothing ever blocks a run.
+    if severity == "error":
         eff_sev = "warn"
     conflicts.append({
         "id": cid,
@@ -1164,9 +1169,16 @@ def _validate_l0_l2_l3_common(
             expert_override=expert_override,
         )
 
+    if has_dwd and cfg > 1.0:  # Local: tela v0.5.18 rejects this upfront (DWD decodes distilled cfg=1.0 states)
+        _add_conflict(
+            conflicts, cid="dwd_cfg_gt_1", layer="L3", severity="error", hard=True,
+            message="pi-H3 DWD 只能配 CFG=1.0，tela v0.5.18 起会直接拒绝 CFG>1。",
+            fix_label="CFG 归 1.0", fix_patch={"cfg": 1.0},
+        )
     if has_dwd:
         if is_lowbit or ckpt_role != "fl2va":
-            scan = scan_fn(Path(models_dir) if models_dir else None, gpu_cc=gpu_cc, tela_version=tela_version)
+            scan = scan_fn(Path(models_dir) if models_dir else None, gpu_cc=gpu_cc, tela_version=tela_version,
+                           extra_roots=app_attr("_fallback_model_roots")(app_attr("load_config")()))  # Local
             fl2va_int8 = next(
                 (d["filename"] for d in scan.get("available_dit", []) if d["role"] == "fl2va" and d["precision"] == "int8"),
                 "",

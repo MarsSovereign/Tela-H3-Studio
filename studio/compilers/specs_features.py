@@ -274,7 +274,7 @@ def resolve_dwd_adapter(
         scan = app_attr("scan_models_directory", scan_models_directory)(
             Path(models_dir) if models_dir else None,
             gpu_cc=gpu_cc,
-            extra_roots=extra_roots,
+            extra_roots=extra_roots if extra_roots is not None else app_attr("_fallback_model_roots")(app_attr("load_config")()),  # Local
             tela_version=tela_version,
         )
         dwds = scan.get("available_dwd_adapters", [])
@@ -423,7 +423,7 @@ def select_quant_and_lora_flags(
 ) -> list[str]:
     """Compiles verified Tela v0.4.x CLI flags (never emits deprecated v0.3 flags)."""
     flags: list[str] = []
-    ckpt_low = checkpoint.lower()
+    ckpt_low = re.split(r"[\\/]", checkpoint)[-1].lower()  # Local: file name only
     is_nvfp4 = "nvfp4" in ckpt_low
     is_int4 = "int4" in ckpt_low
     is_bf16 = "bf16" in ckpt_low

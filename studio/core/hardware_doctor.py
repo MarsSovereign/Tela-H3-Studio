@@ -17,6 +17,7 @@ import time
 from typing import Any
 
 from studio.core.config_store import _normalize_ram_budget_mode, _safe_float, load_config
+from studio import local_ext as _lx  # Local
 from studio.core.context import (
     BEST_TELA_VERSION,
     DEFAULT_CONTEXT,
@@ -460,6 +461,7 @@ def _probe_tela_doctor_json(
     device: int = 0,
     *,
     comfyui_fallback: bool = True,
+    comfyui_models_dir: str = "",
 ) -> tuple[dict[str, Any] | None, str]:
     tela_exe = app_attr("TELA_EXE", DEFAULT_CONTEXT.TELA_EXE)
     bin_dir = app_attr("BIN_DIR", DEFAULT_CONTEXT.BIN_DIR)
@@ -485,6 +487,8 @@ def _probe_tela_doctor_json(
         env["TELA_MODELS"] = cli_models_dir
     if not comfyui_fallback:
         env["COMFYUI_MODELS"] = "off"
+    elif comfyui_models_dir:  # Local
+        env["COMFYUI_MODELS"] = comfyui_models_dir
     try:
         proc = sub.run(
             cmd,
@@ -504,6 +508,16 @@ def _probe_tela_doctor_json(
         if s_idx != -1 and e_idx > s_idx:
             data = json.loads(raw_out[s_idx : e_idx + 1])
             if isinstance(data, dict):
+                return data, full_raw
+        if "invalid UTF-8" in full_raw:
+            # Local: Chinese LoRA file names break tela's doctor JSON; the text report carries what Studio needs.
+            text = sub.run(
+                [a for a in cmd if a != "--json"], cwd=str(bin_dir), env=env, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=12,
+                creationflags=getattr(sub, "CREATE_NO_WINDOW", 0) if os_mod.name == "nt" else 0,
+            )
+            data = _lx._doctor_from_text(text.stdout or "")
+            if data:
                 return data, full_raw
         return None, full_raw
     except Exception as exc:
@@ -790,6 +804,8 @@ def compute_vram_budget_flags(
     """Computes exact --vram-budget, --qkv-chunk and small-VRAM --preload-codecs flags for 6GB~32GB+ GPUs."""
     small_gpu = vram_policy == "low_vram" or (0 < vram_total_gb <= 13.5)
     tail = ["--qkv-chunk", "auto"] + (["--preload-codecs", "off"] if small_gpu else [])
+    if explicit_budget == "none":  # Local: "full" mode, tela sizes itself from the free VRAM it measures
+        return tail
     if explicit_budget:
         return ["--vram-budget", explicit_budget, *tail]
     if skip_auto_cap:
@@ -1120,6 +1136,7 @@ def compute_tela_capabilities(ver: str, *, probe_cli: bool = False) -> dict[str,
         "text_nvfp4_ampere": ver_at_least(ver, (0, 5, 11)),
         "shot_ref_with_frames": ver_at_least(ver, (0, 5, 13)),
         "vae_audio_auto": ver_at_least(ver, (0, 5, 18)),
+        "dwd_cfg_rejected": ver_at_least(ver, (0, 5, 18)),  # Local
         "upscaler": bool(cli_caps.get("upscaler") or ver_0519),
         "ram_budget": bool(cli_caps.get("ram_budget") or ver_0519),
         "spill_dir": bool(cli_caps.get("spill_dir") or ver_0519),
@@ -1221,16 +1238,17 @@ def run_tela_doctor(models_dir: str = "", device: int | None = None) -> dict[str
         info["vram_free_gb"] = sel["vram_free_gb"]
         info["gpu_cc"] = sel["gpu_cc"]
 
-    comfy_fb = True
+    comfy_fb, comfy_dir = True, ""
     if cfg_file.is_file():
         try:
             saved_cfg = json.loads(read_text_fn(cfg_file))
             if isinstance(saved_cfg, dict):
                 comfy_fb = bool(saved_cfg.get("comfyui_fallback", True))
+                comfy_dir = _lx._comfy_models_dir(saved_cfg)  # Local
         except Exception:
             pass
     data, raw_out = app_attr("_probe_tela_doctor_json", _probe_tela_doctor_json)(
-        models_dir, device=dev, comfyui_fallback=comfy_fb
+        models_dir, device=dev, comfyui_fallback=comfy_fb, comfyui_models_dir=comfy_dir
     )
     if raw_out:
         info["raw_output"] = raw_out

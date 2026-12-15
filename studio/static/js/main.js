@@ -86,6 +86,7 @@ export async function bootStudioApp() {
   schedulePreview(true);
   syncLayoutStickyOffsets();
   startHwWatch();
+  globalThis.marsOnBoot?.();  // Local: search boxes, beginner LoRA rows, workspace restore, 多段
   if (store.appStatus?.config?.auto_check_update !== false) {
     checkStudioUpdate(false, { silent: true });
   }

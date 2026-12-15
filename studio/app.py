@@ -80,6 +80,9 @@ from studio.runtime import *  # noqa: F403
 from studio.compilers import *  # noqa: F403
 from studio.services import *  # noqa: F403
 from studio.routes import *  # noqa: F403
+from studio.local_ext import *  # noqa: F403  # Local: helpers patchable as studio.app.<name>
+from studio.routes.local_routes import router as local_router  # Local
+from studio import claude_code  # noqa: F401  # Local: Claude Code LLM provider
 
 DEFAULT_CONTEXT.ensure_runtime_dirs()
 
@@ -121,6 +124,7 @@ async def _static_no_cache_middleware(request: Request, call_next):
 app.include_router(workspace_router)
 app.include_router(generation_router)
 app.include_router(system_ops_router)
+app.include_router(local_router)  # Local: Plato Keys + 多段 routes
 
 
 # ==============================================================================

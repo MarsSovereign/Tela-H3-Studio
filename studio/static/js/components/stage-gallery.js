@@ -523,9 +523,12 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
       state.video.lastUrl = p.last_frame ? ((p.last_frame === prevL && state.video.lastUrl) ? state.video.lastUrl : _restoreUploadUrl(p.last_frame)) : '';
     }
     if (p.video_submode != null || p.ref_image != null || p.canvas_path != null || p.dub_video != null || p.extend_clip != null) {
-      const allowedSubs = ['standard', 'multiref', 'fl2va', 'inpaint', 'shots', 'extend', 'dub'];
+      const allowedSubs = ['standard', 'multiref', 'fl2va', 'inpaint', 'shots', 'extend', 'dub', 'seq'];
       const sub = allowedSubs.includes(p.video_submode) ? p.video_submode : (p.dub_video ? 'dub' : (p.extend_clip ? 'extend' : 'standard'));
-      setVidSubmode(sub);
+      // Local: 多段 replaces standard/multiref/fl2va/shots in pro mode; old entries convert into segments.
+      const toSeq = mode === 'pro' && window.SeqUI && !['inpaint', 'extend', 'dub'].includes(sub);
+      if (toSeq && !globalThis.marsWsRestoring?.()) window.SeqUI.fromParams(p);
+      setVidSubmode(toSeq ? 'seq' : sub);
     }
     syncExtendField('frames', p.extend_frames ?? p.extendFrames ?? 0);
     syncExtendField('at', p.extend_at ?? p.extendAt ?? '');

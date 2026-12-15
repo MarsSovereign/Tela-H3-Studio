@@ -511,7 +511,7 @@ html[data-theme="dark"] .rcard.active { color: #FFFFFF; }
 html[data-theme="dark"] .oom-policy { color: var(--ink-2); }
 html[data-theme="dark"] .refine-hint-box { background: rgba(59, 130, 246, 0.12); border-color: rgba(59, 130, 246, 0.35); color: #93C5FD; }
 
-/* Searchable LoRA Select (.ss-*) */
+/* Searchable LoRA Select (.ss-*) — Local: scoped to .ss-wrap so mars-local.css's own .ss-* dropdown isn't restyled */
 .ss-wrap { position: relative; width: 100%; }
 .ss-native-hidden {
   position: absolute !important;
@@ -524,7 +524,7 @@ html[data-theme="dark"] .refine-hint-box { background: rgba(59, 130, 246, 0.12);
   padding: 0 !important;
   border: 0 !important;
 }
-.ss-btn {
+.ss-wrap .ss-btn {
   width: 100%;
   min-height: 35px;
   padding: 6px 10px;
@@ -542,10 +542,10 @@ html[data-theme="dark"] .refine-hint-box { background: rgba(59, 130, 246, 0.12);
   cursor: pointer;
   transition: border-color .15s, box-shadow .15s, background .15s;
 }
-.ss-btn:hover { border-color: var(--line-hover); }
+.ss-wrap .ss-btn:hover { border-color: var(--line-hover); }
 .ss-wrap.open .ss-btn { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-bg); }
-.ss-btn-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ss-btn-caret { flex: 0 0 auto; font-size: 10px; color: var(--ink-3); }
+.ss-wrap .ss-btn-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-wrap .ss-btn-caret { flex: 0 0 auto; font-size: 10px; color: var(--ink-3); }
 .ss-menu {
   position: absolute;
   left: 0;
@@ -570,9 +570,9 @@ html[data-theme="dark"] .refine-hint-box { background: rgba(59, 130, 246, 0.12);
   background: var(--soft);
   color: var(--ink);
 }
-.ss-list { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
-.ss-grp { padding: 5px 8px 2px; font-size: 11px; font-weight: 700; color: var(--ink-3); user-select: none; }
-.ss-opt {
+.ss-wrap .ss-list { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.ss-wrap .ss-grp { padding: 5px 8px 2px; font-size: 11px; font-weight: 700; color: var(--ink-3); user-select: none; }
+.ss-wrap .ss-opt {
   width: 100%;
   padding: 6px 8px;
   border: 0;
@@ -588,19 +588,19 @@ html[data-theme="dark"] .refine-hint-box { background: rgba(59, 130, 246, 0.12);
   gap: 6px;
   word-break: break-all;
 }
-.ss-opt:hover:not(:disabled),
-.ss-opt.kb { background: var(--soft); }
-.ss-opt.sel { background: var(--blue-bg); color: var(--blue); font-weight: 600; }
-.ss-opt:disabled { opacity: 0.45; cursor: not-allowed; }
-.ss-empty { padding: 10px 8px; text-align: center; font-size: 12px; color: var(--ink-3); }
+.ss-wrap .ss-opt:hover:not(:disabled),
+.ss-wrap .ss-opt.kb { background: var(--soft); }
+.ss-wrap .ss-opt.sel { background: var(--blue-bg); color: var(--blue); font-weight: 600; }
+.ss-wrap .ss-opt:disabled { opacity: 0.45; cursor: not-allowed; }
+.ss-wrap .ss-empty { padding: 10px 8px; text-align: center; font-size: 12px; color: var(--ink-3); }
 
-html[data-theme="dark"] .ss-btn { background: #0E1522; border-color: #2B3B54; color: var(--ink); }
-html[data-theme="dark"] .ss-btn:hover { border-color: #3E5476; }
+html[data-theme="dark"] .ss-wrap .ss-btn { background: #0E1522; border-color: #2B3B54; color: var(--ink); }
+html[data-theme="dark"] .ss-wrap .ss-btn:hover { border-color: #3E5476; }
 html[data-theme="dark"] .ss-menu { background: #131A26; border-color: #2B3B54; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48); }
 html[data-theme="dark"] .ss-search { background: #0B111C; border-color: #2B3B54; color: var(--ink); }
-html[data-theme="dark"] .ss-opt:hover:not(:disabled),
-html[data-theme="dark"] .ss-opt.kb { background: #1D283A; }
-html[data-theme="dark"] .ss-opt.sel { background: rgba(59, 130, 246, 0.22); color: #93C5FD; }
+html[data-theme="dark"] .ss-wrap .ss-opt:hover:not(:disabled),
+html[data-theme="dark"] .ss-wrap .ss-opt.kb { background: #1D283A; }
+html[data-theme="dark"] .ss-wrap .ss-opt.sel { background: rgba(59, 130, 246, 0.22); color: #93C5FD; }
 
 /* Auto-Shutdown Banner, Gallery Stars & Stage Parameters */
 .auto-shutdown-banner {

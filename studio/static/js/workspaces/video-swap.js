@@ -9,6 +9,13 @@ import { _refreshChainedUpscaleUi, expandStep, getSwapCtaLabel, inferLoraFamilyJ
 import { _dropDimPill, _normalizeRefmodItems, _refChipOrdHtml, attachRefReorderHandlers, buildSwapTemplateText, captureDraftPrompt, openRefmodModal, pickFile, renderSwapAiInputsSummary, renderSwapExtraList, renderSwapExtras, resolveSwapExtraRoles, syncSwapExtraRole, thumbAttrs } from '../components/media-prompt.js';
 export { resolveSwapExtraRoles, renderSwapAiInputsSummary, syncSwapExtraRole, renderSwapExtras, renderSwapExtraList, buildSwapTemplateText };
 
+// Local: never write back into the number box being typed in (mars-local.js); plain write when it isn't loaded.
+function _lxMirrorNum(id, val) {
+  if (globalThis._mirrorNumInput) return globalThis._mirrorNumInput(id, val);
+  const el = document.getElementById(id);
+  if (el) el.value = val;
+}
+
 function _vsGetI18n() {
   return typeof I18n !== 'undefined' ? I18n : globalThis.I18n;
 }
@@ -183,11 +190,8 @@ export function syncSwapField(field, val) {
     syncSearchSelect('psLora');
     document.getElementById('bSwapLoraStr').classList.toggle('hidden', val === 'none');
   } else if (field === 'loraStr') {
-    const raw = String(val ?? '').trim();
-    if (raw !== '' && !raw.endsWith('.') && raw !== '-') {
-      state.swap.loraStr = numOr(raw, 1.0);
-    }
-    _vsSetValPair('bSwapLoraStr', 'psLoraStr', val);
+    state.swap.loraStr = numOr(val, 1.0);
+    _lxMirrorNum('bSwapLoraStr', val); _lxMirrorNum('psLoraStr', val);  // Local: keep the decimal point while typing
   } else if (field === 'blur') {
     const bm = ['none', 'head_only', 'full_body'].includes(val) ? val : 'none';
     state.swap.blurMode = bm;
@@ -1123,13 +1127,7 @@ export function syncVidField(field, val, opts = {}) {
     document.getElementById('bVidLoraStr').classList.toggle('hidden', val === 'none');
     if (!opts.skipAlign) alignSamplingForLora(val, !!opts.silent);
   }
-  if (field === 'loraStr') {
-    const raw = String(val ?? '').trim();
-    if (raw !== '' && !raw.endsWith('.') && raw !== '-') {
-      state.video.loraStr = numOr(raw, 1.0);
-    }
-    _vsSetValPair('bVidLoraStr', 'pvLoraStr', val);
-  }
+  if (field === 'loraStr') { state.video.loraStr = numOr(val, 1.0); _lxMirrorNum('bVidLoraStr', val); _lxMirrorNum('pvLoraStr', val); }  // Local
 
   const sz = getActiveCanvasSize('video');
   const f = secToFrames(state.video.seconds);

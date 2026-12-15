@@ -67,6 +67,8 @@ function _ssCloseAll(exceptWrap = null) {
 }
 
 export function enhanceSearchSelect(sel) {
+  // Local: Mars's own searchable dropdown (mars-local.js) replaces this one when it's loaded
+  if (globalThis.marsEnhanceSearchSelect) return globalThis.marsEnhanceSearchSelect(sel);
   if (!sel || typeof document === 'undefined' || typeof document.createElement !== 'function' || !sel.parentNode) {
     return sel;
   }

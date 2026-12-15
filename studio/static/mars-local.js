@@ -590,6 +590,7 @@ function marsOnBoot() {
 
 Object.assign(globalThis, {
   _mirrorNumInput, snapshotRecipeFields, restoreRecipeFields, enhanceSearchSelect, ssOpenFor, ssClose,
+  marsEnhanceSearchSelect: enhanceSearchSelect,
   renderBeginnerLoras, audioLockPayload, marsAfterRenderExtraLoras, marsAfterUpdateExtraLora,
   marsAfterRefreshCompatibilitySelects, marsOnBoot, marsAfterFillImgCkpt, marsIdeogramBadge, marsIdeogramMagic, saveWorkspaceNow, marsClearWorkspaceSession, marsWsRestoring,
 });

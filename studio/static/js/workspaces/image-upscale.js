@@ -28,6 +28,13 @@ import {
   thumbAttrs,
 } from '../components/media-prompt.js';
 
+// Local: never write back into the number box being typed in (mars-local.js); plain write when it isn't loaded.
+function _lxMirrorNum(id, val) {
+  if (globalThis._mirrorNumInput) return globalThis._mirrorNumInput(id, val);
+  const el = document.getElementById(id);
+  if (el) el.value = val;
+}
+
 function _iuGetI18n() {
   return typeof I18n !== 'undefined' ? I18n : globalThis.I18n;
 }
@@ -58,15 +65,7 @@ export function syncImgField(field, val) {
     syncSearchSelect('piLora');
     document.getElementById('bImgLoraStr').classList.toggle('hidden', val === 'none');
   }
-  if (field === 'loraStr') {
-    const raw = String(val ?? '').trim();
-    if (raw === '' || raw.endsWith('.') || raw === '-') return;
-    state.image.loraStr = numOr(raw, 0.8);
-    const bEl = document.getElementById('bImgLoraStr');
-    const pEl = document.getElementById('piLoraStr');
-    if (bEl && document.activeElement !== bEl) bEl.value = val;
-    if (pEl && document.activeElement !== pEl) pEl.value = val;
-  }
+  if (field === 'loraStr') { state.image.loraStr = numOr(val, 0.8); _lxMirrorNum('bImgLoraStr', val); _lxMirrorNum('piLoraStr', val); }  // Local
   if (field === 'colorMatch') {
     const cm = val === 'reinhard' ? 'reinhard' : 'off';
     state.image.colorMatch = cm;

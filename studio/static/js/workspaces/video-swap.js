@@ -50,6 +50,8 @@ function _vsApplySamplingPreset({ sampler, steps = 0, knots = '', shift = '', cf
   _vsSetElVal('pvStepCache', stepCache);
   _vsSetElVal('pvSpark', spark);
   ['pvTau', 'pvWarm', 'pvMinRows'].forEach(id => _vsSetElVal(id, ''));
+  // Local: the scheduler list follows the sigmas a preset filled in (Pika's own 6 steps show as such)
+  _vsSetElVal('pvScheduler', knots ? (isPika6Knots(knots) ? 'pika6' : 'custom') : '');
   activeRecipeId = recipeId;
   state.video.proCustomized = false;
 }
@@ -738,6 +740,13 @@ export function computeSchedulerKnots(preset, steps, shiftStr = '') {
   return vals.map(v => String(Number(v.toFixed(4)))).join(',');
 }
 
+// Local: Pika H3 Flex's own 6-step recipe (AusBoss workflows / tela docs): lcm, CFG 1, exactly these sigmas.
+const _vsKnotsList = (s) => String(s || '').split(',').map(x => Number(x.trim())).filter(x => Number.isFinite(x));
+export function isPika6Knots(s) {
+  const a = _vsKnotsList(s), b = _vsKnotsList(PIKA_6STEP_KNOTS);
+  return a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-5);
+}
+
 function _vsRecomputeSchedulerKnots(stepsOverride) {
   const preset = document.getElementById('pvScheduler')?.value || '';
   if (!['linear', 'simple', 'sgm_uniform', 'karras', 'beta'].includes(preset)) return false;
@@ -759,6 +768,22 @@ export function onSchedulerPresetChange() {
   const preset = sel.value;
   if (preset === 'custom') {
     try { kEl.focus(); } catch {}
+    return;
+  }
+  if (preset === 'pika6') {
+    // the step count comes from the 7 knots (6 steps), as with hand-typed sigmas
+    kEl.value = PIKA_6STEP_KNOTS;
+    if (stEl) stEl.value = 0;
+    const sm = document.getElementById('pvSampler');
+    if (sm && [...sm.options].some(o => o.value === 'lcm')) sm.value = 'lcm';
+    const cf = document.getElementById('pvCfg');
+    if (cf) cf.value = '1.0';
+    document.getElementById('pvNegWrap')?.classList.add('hidden');
+    drawSig();
+    markProCustom();
+    enforceManualFoolproofing();
+    invokeAction('schedulePreview');
+    toast('已套用 Pika 6 步：lcm 采样 · CFG 1 · 官方 sigmas（配 Pika Flex LoRA 用）');
     return;
   }
   if (!preset) {
@@ -798,7 +823,7 @@ export function onStepsInput() {
 export function onKnotsInput() {
   const raw = document.getElementById('pvKnots')?.value.trim() || '';
   const schedSel = document.getElementById('pvScheduler');
-  if (schedSel) schedSel.value = raw ? 'custom' : '';
+  if (schedSel) schedSel.value = raw ? (isPika6Knots(raw) ? 'pika6' : 'custom') : '';
   if (raw) {
     document.getElementById('pvSteps').value = 0;
     if (!expertOverride) {

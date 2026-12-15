@@ -5319,5 +5319,7 @@
   "过渡段": "Bridge segment",
   "开头接第": "opening joins segment",
   "结尾接第": "ending joins segment",
-  "段承接": "continues"
+  "段承接": "continues",
+  "固定这组": "fixed set of",
+  "已套用": "Applied"
 }

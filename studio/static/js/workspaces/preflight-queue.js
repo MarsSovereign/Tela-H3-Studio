@@ -30,7 +30,7 @@ import {
 } from './image-upscale.js';
 import {
   _shotBaseName, aiVideoPrompt, applyFieldHighlights, clearVidDub, clearVidExtend, drawSig,
-  enforceManualFoolproofing, onVidDurPreset, setSwapEngine, setVidSubmode, syncBeginnerRecipeSelect,
+  enforceManualFoolproofing, isPika6Knots, onVidDurPreset, setSwapEngine, setVidSubmode, syncBeginnerRecipeSelect,
   syncExtendField, syncSwapField, syncVidField, toggleExpertOverride, updateBeginnerSyncBanner,
 } from './video-swap.js';
 import {
@@ -267,7 +267,8 @@ export function applyRecipe(id, opts = {}) {
   document.getElementById('pvNegWrap').classList.toggle('hidden', Number(p.cfg || 1) <= 1);
   _pqSetVal('pvKnots', p.knots || '');
   const schedEl = document.getElementById('pvScheduler');
-  if (schedEl) schedEl.value = (isCustom && p.scheduler_preset != null) ? p.scheduler_preset : (p.knots ? 'custom' : '');
+  if (schedEl) schedEl.value = (isCustom && p.scheduler_preset != null) ? p.scheduler_preset
+    : (p.knots ? (isPika6Knots(p.knots) ? 'pika6' : 'custom') : '');
   _pqSetVal('pvSpark', p.spark_mode || 'auto');
   syncSparkReblockReuse('video', p.spark_reblock_reuse || 'on');
   _pqSetVal('pvTau', p.spark_tau ?? '');

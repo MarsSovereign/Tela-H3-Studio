@@ -474,8 +474,32 @@ function marsIdeogramBadge(ckpt) {
     const miss = (IDEOGRAM_SCAN.missing || []);
     el.textContent = miss.length
       ? I18n.text('Ideogram 缺文件：') + miss.join('、')
-      : I18n.text('Ideogram：写英文自然句，要出现的字用引号括起来；参考图用 the first image / the second image 指代，不用 <Picture n>。不用 CFG、负面词和采样器设置。');
+      : I18n.text('Ideogram：写几个词点「AI 扩写」，会按 Ideogram 官方 Magic Prompt 的格式扩写成 JSON 描述（有参考图就写成改图指令）；也可以手写英文自然句，要出现的字用引号括起来，参考图用 the first image 指代。不用 CFG、负面词和采样器设置。');
   });
+  return true;
+}
+
+// Ideogram's magic prompt, run on the Studio LLM (see local_ext.ideogram_magic_prompt). Returns true when it
+// took over the AI 扩写 button (Ideogram selected); the result is the JSON caption Ideogram 4.6 was trained on.
+function marsIdeogramMagic(btn) {
+  if (!isIdeogramCkpt(document.getElementById('piCkpt')?.value)) return false;
+  const raw = (state.image.prompt || '').trim();
+  if (!raw) { toast(I18n.text('请先写几个词再扩写')); return true; }
+  const orig = I18n.sourceText(btn);
+  btn.disabled = true;
+  btn.textContent = I18n.text('Magic Prompt 扩写中...');
+  apiJson('/api/ideogram/magic-prompt', {
+    method: 'POST',
+    body: JSON.stringify({
+      prompt: raw,
+      images: (state.image.refs || []).map(x => x.path),
+      aspect: state.image.aspect || '9:16', mp: state.image.mp || '2mp',
+      size: state.image.aspect === 'custom' ? (globalThis.getActiveCanvasSize?.('image') || '') : '',
+    }),
+  }).then(res => {
+    syncImgField('prompt', res.prompt);
+    toast(I18n.text('已按 Ideogram Magic Prompt 格式扩写'));
+  }).catch(err => toast(err.message)).finally(() => { btn.disabled = false; btn.textContent = orig; });
   return true;
 }
 
@@ -525,5 +549,5 @@ function marsOnBoot() {
 Object.assign(globalThis, {
   _mirrorNumInput, snapshotRecipeFields, restoreRecipeFields, enhanceSearchSelect, ssOpenFor, ssClose,
   renderBeginnerLoras, audioLockPayload, marsAfterRenderExtraLoras, marsAfterUpdateExtraLora,
-  marsAfterRefreshCompatibilitySelects, marsOnBoot, marsAfterFillImgCkpt, marsIdeogramBadge, saveWorkspaceNow, marsClearWorkspaceSession, marsWsRestoring,
+  marsAfterRefreshCompatibilitySelects, marsOnBoot, marsAfterFillImgCkpt, marsIdeogramBadge, marsIdeogramMagic, saveWorkspaceNow, marsClearWorkspaceSession, marsWsRestoring,
 });

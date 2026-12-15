@@ -5283,5 +5283,18 @@
   "跑": "run",
   "这次按参考图改图跑": "this run is an edit from the reference images",
   "锁定背景": "Lock background",
-  "Ideogram 缺少": "Ideogram is missing"
+  "Ideogram 缺少": "Ideogram is missing",
+  "Ideogram：写几个词点「AI 扩写」，会按 Ideogram 官方 Magic Prompt 的格式扩写成 JSON 描述（有参考图就写成改图指令）；也可以手写英文自然句，要出现的字用引号括起来，参考图用 the first image 指代。不用 CFG、负面词和采样器设置。": "Ideogram: type a few words and click \"AI Expand\" to expand them into the JSON caption format of Ideogram's official Magic Prompt (an edit instruction when there are reference images); or write natural English yourself, put visible text in quotes and refer to references as \"the first image\". CFG, negative prompt and sampler settings are not used.",
+  "写几个词点": "type a few words and click",
+  "会按": "to expand them in",
+  "的格式扩写成": "format into a",
+  "描述": "caption",
+  "有参考图就写成改图指令": "an edit instruction when there are reference images",
+  "也可以手写英文自然句": "or write natural English yourself",
+  "Magic Prompt 扩写中...": "Magic Prompt expanding...",
+  "已按 Ideogram Magic Prompt 格式扩写": "Expanded in the Ideogram Magic Prompt format",
+  "格式扩写": "format expansion",
+  "请先写几个词再扩写": "Write a few words first, then expand",
+  "可直接用": "works directly",
+  "没有返回有效的": "returned no valid"
 }

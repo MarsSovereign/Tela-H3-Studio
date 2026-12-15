@@ -144,6 +144,7 @@ export function renderInpaintDrops(kind) {
 }
 
 export async function aiImagePrompt(btn) {
+  if (globalThis.marsIdeogramMagic?.(btn)) return;  // Local: Ideogram 4.6 gets its own magic prompt
   const i18n = _iuGetI18n();
   const orig = i18n.sourceText(btn);
   btn.disabled = true; btn.textContent = '生成中...';

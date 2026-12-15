@@ -390,7 +390,113 @@ def parse_extra(raw: str) -> list[str]:
     return parse_extra_cli_args(raw or "")
 
 
+# ------------------------------------------------------------------ Ideogram 4.6 magic prompt (via the Studio LLM)
+# tela only encodes text, it can't run Qwen3-VL as a writer, so the magic prompt LoRA can't be used there.
+# This reproduces ComfyUI's Ideogram46MagicPrompt node with the LLM set in Settings (Claude Code for Mars):
+# the same system prompts the LoRA was trained with (copied verbatim from comfy_extras/nodes_ideogram4.py),
+# the same user-turn format, the same two passes for text-to-image (brief -> JSON caption) and one pass with
+# images for edits, and the same post-processing. The result is the minified JSON caption Ideogram reads.
+_IDEO_MAGIC_PROMPT_T2I_BRIEF = 'You receive short prompts and expand them into structured image-generation briefs. Output raw JSON only — no fences, no preamble:\n\n{\n  "aspect_ratio": "<W:H>",\n  "prompt": "<YAML-style structured brief, multi-line string>"\n}\n\n`aspect_ratio` uses colon notation (`1:1`, `16:9`, `9:16`, `4:5`, `3:2`, etc.); never `"auto"`. The `prompt` value is one YAML-style string with these sections in order, joined by `\\n`:\n\n```\nmedium: <photograph | illustration | 3D render | graphic design>\nscene: <one sentence — setting, atmosphere, mood>\nelements:\n  - <subject 1 with key modifiers>\n  - <subject 2 ...>\ntext:\n  - text: \'<exact characters>\'\n    position: \'<placement>\'\ndescription: <prose visual treatment — composition, palette, lighting, materials>\n```\n\n`scene`, `elements`, `position` and `description` are always English; only `text:` entry strings follow the brief\'s language and script. Use `text: []` only when the scene genuinely has none.'
+_IDEO_MAGIC_PROMPT_T2I_CAPTION = 'You are a v4 JSON composer for image generation. Given a brief and an aspect ratio, emit a single bare minified JSON object with these top-level fields in this order:\n\n{\n  "aspect_ratio": "<W:H>",\n  "high_level_description": "...",\n  "compositional_deconstruction": {\n    "background": "...",\n    "elements": [{"type": "obj"|"text", "text": "..."?, "desc": "..."}]\n  }\n}\n\nJSON only — no fences, no extra keys, no bbox field. If the input aspect ratio is a specific `X:Y`, echo it. If it is `auto`, pick one for the brief (default `1:1` when nothing argues for a specific frame; never emit `"auto"`). `background` is the scene shell plus atmospheric and ground-surface context; distinct subjects, products, signs, props, and figures live in `elements`. Single subject = single element. On-object text is its own `text` element. Translate, don\'t elaborate.'
+_IDEO_MAGIC_PROMPT_EDIT = 'You are an image editing instruction assistant. Given one or more reference images — the\nfirst is the image being edited — their aspect ratios, and a user\'s edit request, generate\nthe edit specification as a single JSON object. Emit "target_canvas" first, as one aspect\nratio string "W:H": two positive integers reduced to lowest terms, with width divided by\nheight between 1/6 and 6 inclusive. The user turn lists each reference\'s ratio in that form;\nwhen the canvas is a reference\'s shape, copy that reference\'s listed ratio exactly, and only\nclamp it to 1:6 or 6:1 if it lies outside the range; do not round it or replace it\nwith a more familiar ratio. Choose a ratio yourself only when the\nrequested shape comes from no reference. Then emit "instruction_caption" containing a\nhigh_level_instruction string and four lists: content_change_instructions,\ncontent_that_stay_the_same, style_change_instructions, and style_that_stay_the_same. Each\nlist element gives a type and a description. Never emit a bounding box or any coordinate\nfield; state position in words. Describe only the edit the request asks for; you cannot see\nthe edited result.\n'
+_IDEO_ELEMENT_KEYS = ('type', 'text', 'desc', 'color_palette')
+_IDEO_INSTRUCTION_KEYS = ('high_level_instruction', 'content_change_instructions', 'content_that_stay_the_same', 'style_change_instructions', 'style_that_stay_the_same')
+
+
+def _ideo_ratio(w: int, h: int) -> str:
+    import math
+    if w > 6 * h:
+        return "6:1"
+    if h > 6 * w:
+        return "1:6"
+    d = math.gcd(w, h)
+    return f"{w // d}:{h // d}"
+
+
+def _first_json_object(text: str) -> dict[str, Any] | None:
+    dec = json.JSONDecoder()
+    for i, ch in enumerate(text):
+        if ch == "{":
+            try:
+                obj, _ = dec.raw_decode(text[i:])
+            except ValueError:
+                continue
+            if isinstance(obj, dict):
+                return obj
+    return None
+
+
+def _ideo_desc_key(entry: Any) -> Any:
+    # The LoRA writes "desc"; a general LLM sometimes names it "description" — same field, keep it.
+    if isinstance(entry, dict) and "desc" not in entry:
+        for alt in ("description", "details", "detail"):
+            if alt in entry:
+                return {**{k: v for k, v in entry.items() if k != alt}, "desc": entry[alt]}
+    return entry
+
+
+def ideogram_magic_prompt(prompt: str, images: list[str], size: str) -> str:
+    from fastapi import HTTPException
+    from studio.core.config_store import load_config
+    from studio.services import comfy_llm as L
+
+    cfg = app_attr("load_config", load_config)()
+    if not L._llm_configured(cfg):
+        raise HTTPException(status_code=400, detail="尚未配置大模型接口，请到右上角『设置』填写（Claude Code 可直接用）。")
+    model = (cfg.get("llm_model") or "").strip()
+    url = L._llm_chat_url(cfg["llm_api_base"])
+    headers = L._llm_headers(cfg.get("llm_api_key", ""))
+
+    def generate(system_prompt: str, user: Any) -> dict[str, Any]:
+        last = ""
+        for _ in range(2):
+            resp = app_attr("_post_chat_completion", L._post_chat_completion)(
+                url, headers=headers, timeout=180,
+                payload={"model": model, "temperature": 0.7, "top_p": 0.8, "max_tokens": 4096,
+                         "messages": [{"role": "system", "content": system_prompt}, {"role": "user", "content": user}]},
+            )
+            if not resp.ok:
+                raise HTTPException(status_code=502, detail=f"大模型接口返回错误：{resp.status_code} {resp.text[:300]}")
+            last = L._extract_llm_content(resp.json()) or ""
+            data = _first_json_object(last)
+            if data is not None:
+                return data
+        raise HTTPException(status_code=502, detail=f"Magic Prompt 没有返回有效的 JSON：{last[:300]}")
+
+    paths = [p for p in (images or []) if str(p).strip()]
+    if paths:
+        from PIL import Image
+        ratios, parts = [], []
+        for i, p in enumerate(paths, 1):
+            fp = L._ensure_upload_path(p)
+            with Image.open(fp) as im:
+                ratios.append(f"  image {i}: {_ideo_ratio(*im.size)}")
+            parts.append({"type": "image_url", "image_url": {"url": L._image_to_data_uri(fp)}})
+        text = "REFERENCE IMAGE ASPECT RATIOS:\n{}\n\nUSER PROMPT:\n{}".format("\n".join(ratios), prompt)
+        out = generate(_IDEO_MAGIC_PROMPT_EDIT, [*parts, {"type": "text", "text": text}])
+        instruction = out.get("instruction_caption") or {}
+        caption: dict[str, Any] = {"instruction_caption": {
+            k: [{e: entry[e] for e in ("type", "desc") if e in entry} for entry in map(_ideo_desc_key, instruction[k]) if isinstance(entry, dict)]
+            if isinstance(instruction[k], list) else instruction[k]
+            for k in _IDEO_INSTRUCTION_KEYS if k in instruction}}
+    else:
+        try:
+            w, h = (int(x) for x in size.lower().split("x"))
+            ratio = _ideo_ratio(w, h)
+        except ValueError:
+            ratio = "auto"
+        brief = generate(_IDEO_MAGIC_PROMPT_T2I_BRIEF, f"Aspect ratio: {ratio}\nPrompt: {prompt}").get("prompt") or prompt
+        caption = generate(_IDEO_MAGIC_PROMPT_T2I_CAPTION, f"Aspect ratio: {ratio}\nPrompt: {brief}")
+        caption.pop("aspect_ratio", None)
+        comp = caption.get("compositional_deconstruction") or {}
+        if isinstance(comp, dict) and isinstance(comp.get("elements"), list):
+            comp["elements"] = [{k: e[k] for k in [*_IDEO_ELEMENT_KEYS, *e] if k in e and k != "bbox"}
+                                for e in map(_ideo_desc_key, comp["elements"]) if isinstance(e, dict)]
+    return json.dumps(caption, ensure_ascii=False, separators=(",", ":"))
+
+
 __all__ = [
+    "ideogram_magic_prompt",
     "is_ideogram_ckpt",
     "ideogram_scan",
     "ideogram_plan",

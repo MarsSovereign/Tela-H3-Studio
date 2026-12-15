@@ -37,6 +37,24 @@ def api_ideogram() -> dict[str, Any]:
     return _lx.ideogram_scan(app_attr("load_config", load_config)())
 
 
+class IdeogramMagicReq(BaseModel):
+    prompt: str
+    images: list[str] = []
+    aspect: str = "9:16"
+    mp: str = "2mp"
+    size: str = ""
+
+
+@router.post("/api/ideogram/magic-prompt")
+def api_ideogram_magic_prompt(req: IdeogramMagicReq) -> dict[str, Any]:
+    # Ideogram's magic prompt run on the Studio LLM; returns the JSON caption to use as the prompt.
+    from studio.compilers.media_grid import resolve_image_size
+    if not req.prompt.strip():
+        raise HTTPException(status_code=400, detail="请先写几个词再扩写")
+    size = resolve_image_size(req.aspect, req.mp, req.size)
+    return {"ok": True, "prompt": _lx.ideogram_magic_prompt(req.prompt.strip(), req.images[:9], size), "size": size}
+
+
 @router.get("/api/plato-keys")
 def api_plato_keys() -> dict[str, Any]:
     # Plato Keys (tela's plato_keys/ plus ComfyUI's clip_projections/ and platos_key/) and the small

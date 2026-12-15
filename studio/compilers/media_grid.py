@@ -31,6 +31,13 @@ VIDEO_SIZE_MAP: dict[str, dict[str, str]] = {
 
 # Corrected standard still-image resolution grid (true 9:16, 3:4, 4:3, 16:9, 21:9, 1:1 up to 16MP)
 IMAGE_SIZE_MAP: dict[tuple[str, str], str] = {
+    # Local: 2MP is Ideogram 4.6's default working size (32-aligned, same math as the AusBoss workflow).
+    ("9:16", "2mp"): "1056x1920",
+    ("3:4", "2mp"): "1248x1664",
+    ("4:3", "2mp"): "1664x1248",
+    ("16:9", "2mp"): "1920x1056",
+    ("21:9", "2mp"): "2208x928",
+    ("1:1", "2mp"): "1440x1440",
     ("9:16", "4mp"): "1536x2720",
     ("9:16", "8mp"): "2144x3808",
     ("9:16", "16mp"): "3072x5440",

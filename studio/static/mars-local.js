@@ -442,8 +442,20 @@ function marsAfterFillImgCkpt(prev) {
   marsIdeogramUi();
 }
 
+// Picking Ideogram switches the size to its 2MP default once (you can still pick 4/8/16MP after);
+// leaving it for an H3 model turns 2MP back into 4MP, since H3-Image has no 2MP size.
+let _ideoWasOn = null;
+let _ideoQuiet = false;  // set while restoring a saved workspace, so the saved size wins
+
 function marsIdeogramUi() {
   const on = isIdeogramCkpt(document.getElementById('piCkpt')?.value);
+  const opt2 = document.querySelector('#pImgMp option[value="2mp"]');
+  if (opt2) opt2.hidden = !on;
+  if (_ideoWasOn !== null && on !== _ideoWasOn && !_ideoQuiet && !_wsRestoring) {
+    if (on && state.image.mp !== '2mp') syncImgField('mp', '2mp');
+    else if (!on && state.image.mp === '2mp') syncImgField('mp', '4mp');
+  }
+  _ideoWasOn = on;
   document.getElementById('piSnapbackWrap')?.classList.toggle('hidden', !on);
   document.getElementById('piImgVae')?.closest('div')?.classList.toggle('hidden', on);
 }
@@ -480,7 +492,10 @@ function restoreIdeogramCkpt() {
   const el = document.getElementById('piCkpt');
   if (el && isIdeogramCkpt(want) && [...el.options].some(o => o.value === want)) {
     el.value = want;
-    el.dispatchEvent(new Event('change', { bubbles: true }));
+    _ideoQuiet = true;
+    try { el.dispatchEvent(new Event('change', { bubbles: true })); } finally { _ideoQuiet = false; }
+    const mp = snap?.allFields?.pImgMp;
+    if (mp && mp !== state.image.mp) syncImgField('mp', mp);
   }
 }
 

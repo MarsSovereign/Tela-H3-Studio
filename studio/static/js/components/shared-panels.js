@@ -935,7 +935,7 @@ export function updateStepSummaries() {
   if (state.video.controlnet && state.video.controlnet !== 'off') vidParts.push('CN');
   setCardSummary('pv-2', vidParts.join(' · '));
   const vSize = getActiveCanvasSize('video');
-  setCardSummary('pv-3', `${vSize ? vSize + ' · ' : ''}${state.video.aspect === 'custom' ? '自定义' : state.video.mp + 'MP'} · ${state.video.seconds}s`);
+  setCardSummary('pv-3', `${vSize ? vSize + ' · ' : ''}${state.video.aspect === 'custom' ? '自定义' : state.video.mp + 'MP'}${state.video.submode === 'seq' ? '' : ` · ${state.video.seconds}s`}`);  // Local: 多段 lengths live per segment
   const pvSamp = document.getElementById('pvSampler')?.value || 'auto';
   const pvSteps = Number(document.getElementById('pvSteps')?.value || 0);
   const pvKnotsRaw = (document.getElementById('pvKnots')?.value || '').trim();

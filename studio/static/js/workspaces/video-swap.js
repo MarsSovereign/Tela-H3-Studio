@@ -531,6 +531,8 @@ export function setVidSubmode(sub) {
   _vsToggleIds(['bVidPromptCard'], sub === 'shots');
   _vsToggleIds(['pVidPromptWrap'], sub === 'shots' || sub === 'seq');  // Local: 多段 has a prompt per segment
   document.body?.classList?.toggle('vid-seq', sub === 'seq');  // Local: 多段 hides global duration/window/RefMod
+  _vsRefreshGeoInfo();
+  updateStepSummaries();
   if (sub === 'seq') window.SeqUI?.render();  // Local: 多段
   updateVidRefmodVisibility();
   if (sub === 'shots') setShotsMode(state.video.shotsMode || 'frames', { silent: true });
@@ -1135,11 +1137,22 @@ export function syncVidField(field, val, opts = {}) {
   document.getElementById('bVidSizePill').textContent = `${sz} · ${f}f (${realSec}s)`;
   const bSnap = document.getElementById('bVidCustomSnapLbl');
   if (bSnap) bSnap.textContent = `→ ${f}f (${realSec}s)`;
-  document.getElementById('pvGeoInfo').textContent = `${sz} · ${state.video.aspect === 'custom' ? '自定义' : state.video.mp + 'MP'} · ${f} 帧 (${realSec}s)`;
+  _vsRefreshGeoInfo();
   document.getElementById('pVidCustomFramesLbl').textContent = `目标 ${state.video.seconds}s → 贴合最近 17k+5 网格：${f} 帧 (实际 ${realSec}s)`;
   _refreshCustomSizeUi('video');
   _refreshChainedUpscaleUi('video');
   invokeAction('schedulePreview');
+}
+
+// Local: in 多段 each segment sets its own length, so the canvas header shows only the size
+export function _vsRefreshGeoInfo() {
+  const el = document.getElementById('pvGeoInfo');
+  if (!el) return;
+  const sz = getActiveCanvasSize('video');
+  const mp = state.video.aspect === 'custom' ? '自定义' : state.video.mp + 'MP';
+  if (state.video.submode === 'seq') { el.textContent = `${sz} · ${mp}`; return; }
+  const f = secToFrames(state.video.seconds);
+  el.textContent = `${sz} · ${mp} · ${f} 帧 (${(f / 24).toFixed(2)}s)`;
 }
 
 export function syncBeginnerRecipeSelect() {

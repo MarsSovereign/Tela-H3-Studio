@@ -172,6 +172,19 @@ test('English covers Chinese keys and complete source phrases',()=>{
   for(const [key,value] of Object.entries(en)) {assert.ok(value.trim(),key);assert.ok(!/[\u3400-\u9fff]/.test(value),key);}
   const html=readFrontendCorpus().replace(/<div class="language-switch"[\s\S]*?<\/div>/,'');
   for(const phrase of html.match(/[\u3400-\u9fff]+/g)||[]) assert.ok(Object.hasOwn(en,phrase),phrase);
+  // Local: the fork's own UI scripts too (comments and LLM-only lines marked "i18n: data" are not UI text).
+  for (const rel of ['studio/static/segments.js', 'studio/static/mars-local.js']) {
+    const code = read(rel).replace(/\/\*[\s\S]*?\*\//g, '').split('\n')
+      .filter(line => !line.includes('i18n: data')).map(line => line.replace(/(^|\s)\/\/.*$/, '')).join('\n');
+    for (const phrase of code.match(/[\u3400-\u9fff]+/g) || []) assert.ok(Object.hasOwn(en, phrase), rel + ': ' + phrase);
+  }
+});
+test('sentence templates translate numbered segment messages as a whole', async () => {
+  const { i18n } = await fixture('en');
+  assert.equal(i18n.text('第 3 段'), 'Segment 3');
+  assert.equal(i18n.text('第 2 段接第 1 段 ↓'), 'Segment 2 continues segment 1 ↓');
+  assert.equal(i18n.text('第 2 段还没出过片，不进整片'), 'Segment 2 has no clip yet and is left out of the film');
+  assert.equal(i18n.text('已删除 3 个版本'), 'Deleted 3 takes');
 });
 test('generation payloads stay identical across languages for all tasks and modes',async()=>{
   const f=await fixture(); const forms=new Map();

@@ -11,6 +11,7 @@
   let language = /^zh-(?:tw|hant)(?:-|$)/i.test(globalThis.navigator?.language || '') ? 'zh-TW' : 'zh-CN';
   let dictionaries = {};
   let messagePatterns = {};
+  const templates = {};  // Local: per-locale sentence templates (keys with {1}..{9})
   let observer;
   const protectedValues = new Map();
   const protectedTokens = new Map();
@@ -46,6 +47,18 @@
       // Keep Chinese punctuation and spacing, and restore protected values verbatim.
       const translated = pattern ? source.replace(pattern, key => dictionary[key] ?? key) : source;
       return restore(translated).replace(/\ue002(\d+)\ue003/g, (_, index) => saved[index]);
+    }
+    // Local: sentence templates with numbers ("第 {1} 段接第 {2} 段") translate as a whole before the clause pass.
+    const tpls = templates[language];
+    if (tpls && /\d/.test(source)) {
+      for (const t of tpls) {
+        source = source.replace(t.re, (...m) => {
+          const whole = m[m.length - 1], at = m[m.length - 2];
+          let out = t.value.replace(/\{(\d)\}/g, (_, k) => m[Number(k)] ?? '');
+          if (!whole.slice(0, at).trim()) out = out.charAt(0).toUpperCase() + out.slice(1);
+          return out;
+        });
+      }
     }
     if (pattern) source = source.replace(pattern, message => dictionary[message]);
     // Technical terms, numbers and model identifiers stay intact between translated clauses.
@@ -126,7 +139,15 @@
     const response = await fetch(`/static/locales/${locale}.json`);
     if (!response.ok) throw new Error(`Could not load ${locale} translations`);
     dictionaries[locale] = await response.json();
-    const messages = Object.keys(dictionaries[locale]).filter(key => /[\u3400-\u9fff]/.test(key) && /[^\u3400-\u9fff]/.test(key));
+    const isTpl = key => /\{\d\}/.test(key);
+    // Local: "{1}".."{9}" in a key is a placeholder (one run of non-space characters); values reuse the same numbers.
+    templates[locale] = Object.keys(dictionaries[locale]).filter(isTpl).sort((a, b) => b.length - a.length).map(key => {
+      const order = [];
+      const re = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\{(\d)\\\}/g, (_, k) => { order.push(k); return '(\\S+?)'; });
+      const value = dictionaries[locale][key].replace(/\{(\d)\}/g, (_, k) => `{${order.indexOf(k) + 1}}`);
+      return { re: new RegExp(re.replace(/\(\\S\+\?\)$/, '(\\S+)'), 'g'), value };
+    });
+    const messages = Object.keys(dictionaries[locale]).filter(key => !isTpl(key) && /[\u3400-\u9fff]/.test(key) && /[^\u3400-\u9fff]/.test(key));
     messages.sort((a, b) => b.length - a.length);
     if (messages.length || locale === 'zh-TW') {
       const parts = messages.map(key => key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));

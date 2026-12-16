@@ -87,12 +87,12 @@
     const prev = i > 0 ? P.segs[i - 1] : null;
     let notes = (s.prompt || '').trim();
     const ctx = [];
-    if (s.usePublic && P.pub.prompt.trim()) ctx.push(`公共设定（出片时会自动加在本段前面，不用重复写）：${P.pub.prompt.trim().slice(0, 300)}`);
-    if (cont && prev && prev.prompt.trim()) ctx.push(`本段紧接上一段，开头画面就是上一段的结尾，动作和声音要顺着接下去。上一段：${prev.prompt.trim().slice(0, 400)}`);
-    if (cont && bwd) ctx.push('本段是夹在两段之间的过渡段：开头画面是上一段的结尾，结尾画面必须变成下一段的开头。只写从前一个状态走到后一个状态的动作；如果两个状态差不多，就写一个小动作再回到同一状态。不要引入新场景、新物体、新人物，不要换镜头。');
-    if (bwd) ctx.push(`本段是下一段之前发生的事：本段的最后画面会被直接换成下一段的开头，所以结尾的人物位置、动作、景别和镜头角度都要自然地走到下一段开头的样子（写清楚最后一两秒怎么过渡过去，不要在结尾换镜头）。${nextSeg?.prompt?.trim() ? '下一段：' + nextSeg.prompt.trim().slice(0, 400) : ''}`);
-    if (s.audio.mode === 'lock') ctx.push('本段的声音已经由程序直接锁定（对白或歌曲已经定好），它不是参考素材：不要用 <Audio n> 之类的标签指代它，不要写 audio reuse / fully_copy 之类的音频说明，也不要编写台词或歌词内容，只写人物的口型、表情和动作跟着正在播放的声音走');
-    else if (s.audio.mode === 'mute') ctx.push('本段静音，不要写台词、对白、音效和音乐');
+    if (s.usePublic && P.pub.prompt.trim()) ctx.push(`公共设定（出片时会自动加在本段前面，不用重复写）：${P.pub.prompt.trim().slice(0, 300)}`);  // i18n: data (sent to the prompt LLM, not shown)
+    if (cont && prev && prev.prompt.trim()) ctx.push(`本段紧接上一段，开头画面就是上一段的结尾，动作和声音要顺着接下去。上一段：${prev.prompt.trim().slice(0, 400)}`);  // i18n: data (sent to the prompt LLM, not shown)
+    if (cont && bwd) ctx.push('本段是夹在两段之间的过渡段：开头画面是上一段的结尾，结尾画面必须变成下一段的开头。只写从前一个状态走到后一个状态的动作；如果两个状态差不多，就写一个小动作再回到同一状态。不要引入新场景、新物体、新人物，不要换镜头。');  // i18n: data (sent to the prompt LLM, not shown)
+    if (bwd) ctx.push(`本段是下一段之前发生的事：本段的最后画面会被直接换成下一段的开头，所以结尾的人物位置、动作、景别和镜头角度都要自然地走到下一段开头的样子（写清楚最后一两秒怎么过渡过去，不要在结尾换镜头）。${nextSeg?.prompt?.trim() ? '下一段：' + nextSeg.prompt.trim().slice(0, 400) : ''}`);  // i18n: data (sent to the prompt LLM, not shown)
+    if (s.audio.mode === 'lock') ctx.push('本段的声音已经由程序直接锁定（对白或歌曲已经定好），它不是参考素材：不要用 <Audio n> 之类的标签指代它，不要写 audio reuse / fully_copy 之类的音频说明，也不要编写台词或歌词内容，只写人物的口型、表情和动作跟着正在播放的声音走');  // i18n: data (sent to the prompt LLM, not shown)
+    else if (s.audio.mode === 'mute') ctx.push('本段静音，不要写台词、对白、音效和音乐');  // i18n: data (sent to the prompt LLM, not shown)
     if (ctx.length) notes = [notes, ...ctx.map(t => `（${t}）`)].filter(Boolean).join('\n');
     const sec = Number(s.seconds) || 5;
     const firstOk = !cont && !bwd && s.first?.path;

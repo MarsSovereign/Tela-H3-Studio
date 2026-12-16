@@ -1,18 +1,38 @@
-# Tela Studio v0.5.1
+# Tela WebUI
 
-> **Mars fork: an open, easy-to-use tela WebUI for creators working on home hardware.** It follows [tela](https://github.com/sfumato-ai/tela) upstream closely and keeps adding features and optimizations (currently adapted to tela 0.5.22). Independently maintained fork of upstream Tela Studio **v0.5.1**; thanks to the original author Shawll (panxxpan). Our own additions are unrestricted (Unlicense); upstream-derived code stays under the upstream license. Details (in Chinese) in [FORK.md](./FORK.md).
+**An open, easy-to-use web UI for [tela](https://github.com/sfumato-ai/tela), built for creators working on home GPUs.**
+Generate AI video with audio, images, and upscales locally: no node graphs to wire, just fill in the settings and render. It follows tela upstream closely and keeps adding features and optimizations.
 
-[![Language: English | 简体中文 | 繁體中文](https://img.shields.io/badge/Language-EN%20%7C%20%E7%AE%80%E4%BD%93%20%7C%20%E7%B9%81%E9%AB%94-blue)](#language-support--多语言支持)
-[![Release: v0.5.1](https://img.shields.io/badge/Release-v0.5.1-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
-[![Engine: tela v0.5.21 / main](https://img.shields.io/badge/Best%20Engine-tela%20v0.5.21%20%2F%20main-10B981)](https://github.com/sfumato-ai/tela/releases)
+[![tela 0.5.22](https://img.shields.io/badge/tela-0.5.22-10B981)](https://github.com/sfumato-ai/tela/releases)
+[![Models](https://img.shields.io/badge/models-MiniMax--H3%20·%20Ideogram%204.6%20·%20RelayVSR%20·%20SeedVR2-2563EB)](#supported-models)
+[![Language](https://img.shields.io/badge/UI-EN%20|%20简体%20|%20繁體-blue)](#language-support--多语言支持)
+[![Stars](https://img.shields.io/github/stars/MarsSovereign/Tela-WebUI?style=social)](https://github.com/MarsSovereign/Tela-WebUI)
 
-**English** | [简体中文](./README.zh-CN.md) | [Changelog](./CHANGELOG.md)
+**English** | [简体中文](./README.zh-CN.md) | [Fork features & license (Chinese)](./FORK.md) | [Changelog](./CHANGELOG.md)
 
-Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://github.com/sfumato-ai/tela). `tela` is a native C++/CUDA CLI engine for running MiniMax-H3 (Ref2VA, FL2VA, H3-Image, FastH3 Omni, AnyFlow 2.0) and Viggle Remake models locally. Tela Studio wraps it in a clean desktop UI with dedicated **Beginner Mode** and **Pro Mode** workspaces, **Light / Dark Theme** switching, **English / Simplified Chinese / Traditional Chinese**, and **Multi-GPU** selection.
+![Tela WebUI main interface](./docs/screenshots/tela-studio-main.png)
 
-![Tela Studio v0.4.3 Main Interface](./docs/screenshots/tela-studio-main.png)
+## Supported Models
 
-> This repository contains only the interface layer (`studio/`, `启动Tela创作中台.bat`, localization assets, and tools). The `tela` engine, CUDA runtime libraries, and model weights are not bundled. This project is independent and not affiliated with Sfumato AI.
+Every model tela currently supports works here:
+
+| What | Models |
+|---|---|
+| Video + synced audio: text, first frame, first/last frame, multi-reference avatars | MiniMax-H3 (Ref2VA / FL2VA), FastH3 Omni, pi-H3, plus community merges and LoRAs |
+| Person swap and video editing | Viggle Remake |
+| Image generation, editing, multi-ref outfit swaps, typography | Ideogram 4.6 dev, MiniMax-H3-Image |
+| Video / image upscaling | RelayVSR (×2 / ×4), SeedVR2 |
+
+## Highlights
+
+- **Runs on home GPUs**: RTX 30–50 series. Block streaming lets small-VRAM cards render H3 video, and existing ComfyUI models are reused without re-downloading.
+- **Multi-segment long videos**: chain any number of segments with locked picture and audio continuation across seams; prepend, bridge segments, multiple takes per segment, one-click full export.
+- **Live sampling preview**: a floating window shows every step while rendering, with a one-click cancel.
+- **Easy media input**: drag and drop, Ctrl+V paste, or drag a finished result straight into an upload box.
+- **Your settings, as typed**: no guard rails overriding you; recipes save every field, and the workspace survives a reload.
+- **Beginner / Pro modes**, English / Simplified / Traditional Chinese UI, light / dark theme, multi-GPU selection.
+
+> Independently maintained fork of [Tela Studio](https://github.com/panxxpan/Tela-H3-Studio) v0.5.1; thanks to the original author Shawll (panxxpan). Our own additions are unrestricted (Unlicense); upstream-derived code stays under the upstream license, see [FORK.md](./FORK.md). This repository contains only the interface layer; the `tela` engine and model weights are installed separately (see Installation). Unofficial project, not affiliated with Sfumato AI.
 
 ---
 
@@ -56,11 +76,11 @@ Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://g
 - **Disk Space**: 40 GB+ free space for models (4-bit Qwen3-VL & Viggle INT4 cut footprint roughly in half; existing ComfyUI models can be reused read-only via zero-space discovery in **Settings** / **Models**).
 - **System Memory**: On machines with 32 GB RAM or less, set a 45–65 GB Windows page file on SSD. Tela Studio reads real available commit memory and VRAM for live OOM protection.
 - **Python**: Python 3.9+ (portable Python 3.12 is downloaded automatically on first launch if missing).
-- **Tela Engine**: Download `tela-windows-x86_64-cu134.zip` (CUDA 13+ drivers) or `tela-windows-x86_64-cu128.zip` from [tela Releases](https://github.com/sfumato-ai/tela/releases) (or build upstream `main` for native **RelayVSR** / **SeedVR2** upscaling) and extract it. Best compatible with **tela v0.5.21 / main** (backward compatible with `v0.5.1+` via automatic L0 version gating).
+- **Tela Engine**: Download `tela-windows-x86_64-cu134.zip` (CUDA 13+ drivers) or `tela-windows-x86_64-cu128.zip` from [tela Releases](https://github.com/sfumato-ai/tela/releases) (or build upstream `main` for native **RelayVSR** / **SeedVR2** upscaling) and extract it. Best compatible with **tela v0.5.22** (backward compatible with `v0.5.1+` via automatic L0 version gating).
 
 ## Installation
 
-1. Download `Tela-H3-Studio-v0.5.1.zip` from [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) (or click **Code → Download ZIP**) and extract it.
+1. On [this repository](https://github.com/MarsSovereign/Tela-WebUI), click **Code → Download ZIP** and extract it.
 2. Copy `studio/`, `run_tela.py`, and `启动Tela创作中台.bat` into your extracted `tela` folder alongside `bin`:
 
    ```text

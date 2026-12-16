@@ -1,18 +1,38 @@
-# Tela Studio v0.5.1
+# Tela WebUI
 
-> **Mars 分支版：开放好用的 tela WebUI，专为用家用硬件做内容的创作者打造。** 项目会一直跟着 [tela](https://github.com/sfumato-ai/tela) 上游更新，持续加新功能、做优化（目前已适配 tela 0.5.22）。本仓库基于上游 Tela Studio **v0.5.1** 二次开发并独立维护，感谢原作者 Shawll（panxxpan）的工作。我们的二次开发没有任何限制（Unlicense），上游部分仍按上游许可证。新增功能、优化和授权细节见 [FORK.md](./FORK.md)。
+**开放好用的 [tela](https://github.com/sfumato-ai/tela) 网页界面，专为用家用显卡做内容的创作者打造。**
+本地出 AI 视频、配音、生图、超分，不用连线拖节点，填好参数点一下就出片。项目一直紧跟 tela 上游更新，新增功能、持续优化。
 
-[![多语言支持 / Language Support: English · 简体中文 · 繁體中文](https://img.shields.io/badge/Language-EN%20%7C%20%E7%AE%80%E4%BD%93%20%7C%20%E7%B9%81%E9%AB%94-blue)](#多语言支持--language-support)
-[![Release: v0.5.1](https://img.shields.io/badge/Release-v0.5.1-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
-[![最佳兼容引擎: tela v0.5.21 / main](https://img.shields.io/badge/Best%20Engine-tela%20v0.5.21%20%2F%20main-10B981)](https://github.com/sfumato-ai/tela/releases)
+[![tela 0.5.22](https://img.shields.io/badge/tela-0.5.22-10B981)](https://github.com/sfumato-ai/tela/releases)
+[![模型](https://img.shields.io/badge/模型-MiniMax--H3%20·%20Ideogram%204.6%20·%20RelayVSR%20·%20SeedVR2-2563EB)](#支持的模型)
+[![语言](https://img.shields.io/badge/界面-简体%20|%20繁體%20|%20EN-blue)](#多语言支持--language-support)
+[![Stars](https://img.shields.io/github/stars/MarsSovereign/Tela-WebUI?style=social)](https://github.com/MarsSovereign/Tela-WebUI)
 
-[English](./README.md) | **简体中文** | [完整更新日志](./CHANGELOG.zh-CN.md)
+[English](./README.md) | **简体中文** | [本分支新增功能与授权](./FORK.md) | [完整更新日志](./CHANGELOG.zh-CN.md)
 
-Tela Studio 是 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的第三方图形界面。`tela` 是在本机用 MiniMax-H3（Ref2VA / FL2VA / H3-Image / FastH3 Omni / AnyFlow 2.0）与 Viggle Remake 系列模型生成视频、人物替换、视频编辑与超清图像的纯 C++/CUDA 引擎，Tela Studio 将它封装为简洁的本地工作台，提供**新手模式**与**专业模式**双工作区、**浅色/暗色主题切换**、**简体 / 繁體 / English 三语切换**以及**多显卡设备选择（`--device`）**。
+![Tela WebUI 主界面](./docs/screenshots/tela-studio-main.png)
 
-![Tela Studio v0.4.3 主界面](./docs/screenshots/tela-studio-main.png)
+## 支持的模型
 
-> 本仓库仅包含界面层代码：`studio/` 文件夹、`启动Tela创作中台.bat`、双语词典与构建工具。`tela` 主程序、CUDA 运行库和模型权重都不在里面，请按下方步骤准备。本项目为非官方独立作品，与 Sfumato AI 无隶属关系。
+tela 目前支持的模型，这里全都能用：
+
+| 能做什么 | 模型 |
+|---|---|
+| 视频 + 同步音频：文生、首帧、首尾帧、多参考数字人 | MiniMax-H3（Ref2VA / FL2VA）、FastH3 Omni、pi-H3，以及社区合并底座和 LoRA |
+| 视频换人、视频编辑 | Viggle Remake |
+| 生图、改图、多参考换装、文字排版 | Ideogram 4.6 dev、MiniMax-H3-Image |
+| 视频 / 图片超分 | RelayVSR（×2 / ×4）、SeedVR2 |
+
+## 亮点
+
+- **家用显卡就能跑**：RTX 30～50 系，按块流式加载，小显存也能出 H3 视频；可直接复用 ComfyUI 里已有的模型，不用重复下载。
+- **多段长视频**：一个工程排任意多段，段与段之间锁画面、锁声音无缝承接；支持倒接、过渡段、多版本抽卡，一键导出整片。
+- **采样实时预览**：出片时浮窗实时看每一步画面，跑偏了一键取消。
+- **素材上传省事**：拖入、Ctrl+V 粘贴、把作品卡片直接拖到上传框都行。
+- **参数完全听你的**：没有防呆拦截；配方完整保存，工作区刷新不丢。
+- **新手 / 专业双模式**，简体、繁體、English 三语界面，浅色 / 暗色主题，多显卡可选。
+
+> 本项目基于 [Tela Studio](https://github.com/panxxpan/Tela-H3-Studio) v0.5.1 二次开发并独立维护，感谢原作者 Shawll（panxxpan）的工作。我们自己的新增代码没有任何限制（Unlicense），来自上游的部分仍按上游许可证，详见 [FORK.md](./FORK.md)。本仓库只含界面层，`tela` 主程序和模型权重需要另外准备（见下方「安装」）。本项目为非官方独立作品，与 Sfumato AI 无隶属关系。
 
 ---
 
@@ -170,11 +190,11 @@ Tela Studio 的**新手模式**和**专业模式**均支持简体中文、繁體
 - **磁盘空间**：预留 40GB 以上空间放模型（4-bit Qwen3-VL 与 Viggle INT4 体积均减半，且支持只读复用 ComfyUI 目录已有模型）。
 - **系统内存**：物理内存不超过 32GB 的电脑，建议把 Windows 虚拟内存设为 45GB–65GB（放在固态硬盘上），界面会自动读取本机真实可用提交内存给出防爆提醒。
 - **Python**：Python 3.9 以上。没装也没关系，首次启动会自动下载免安装版 Python 3.12。
-- **Tela 引擎**：到 [tela Releases](https://github.com/sfumato-ai/tela/releases) 下载 `tela-windows-x86_64-cu134.zip`（CUDA 13+ 驱动）或 `tela-windows-x86_64-cu128.zip` 并解压（若使用原生 **RelayVSR / SeedVR2** 超分，需使用最新 `tela main` 构建版）。最佳兼容 **tela v0.5.21 / main**（通过严格 L0 版本门禁向后兼容 `v0.5.1+`）。
+- **Tela 引擎**：到 [tela Releases](https://github.com/sfumato-ai/tela/releases) 下载 `tela-windows-x86_64-cu134.zip`（CUDA 13+ 驱动）或 `tela-windows-x86_64-cu128.zip` 并解压（若使用原生 **RelayVSR / SeedVR2** 超分，需使用最新 `tela main` 构建版）。最佳兼容 **tela v0.5.22**（通过严格 L0 版本门禁向后兼容 `v0.5.1+`）。
 
 ## 安装
 
-1. 前往 [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) 下载 `Tela-H3-Studio-v0.5.1.zip`（或点 Code → Download ZIP）并解压。
+1. 在 [本仓库](https://github.com/MarsSovereign/Tela-WebUI) 点 Code → Download ZIP 下载并解压。
 2. 把 `studio/` 文件夹、`run_tela.py` 和 `启动Tela创作中台.bat` 放进 `tela` 解压目录，与 `bin` 同级：
 
    ```text

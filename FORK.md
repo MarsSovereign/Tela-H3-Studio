@@ -1,4 +1,4 @@
-# Tela Studio · Mars 分支版
+# Tela WebUI（基于 Tela Studio 的 Mars 分支版）
 
 **开放好用的 tela WebUI，专为用家用硬件做内容的创作者打造。**
 

@@ -174,6 +174,15 @@ export async function refreshGallerySafe() {
   return _galleryReloadPromise;
 }
 
+// Local: files deleted outside the gallery (多段 version delete): reload, and drop the stage item if its file is gone
+export async function refreshGalleryAfterDelete() {
+  await refreshGallerySafe();
+  if (activeStageItem && !galleryItems.some(x => (x.rel || x.name) === (activeStageItem.rel || activeStageItem.name) && x.kind === activeStageItem.kind)) {
+    activeStageItem = null;
+    renderActiveStage();
+  }
+}
+
 export async function syncGalleryForCompletedTask(snap) {
   const rawSeq = snap?.completion_seq;
   if (rawSeq === undefined || rawSeq === null) return;
@@ -234,7 +243,7 @@ export function selectGalleryItem(item) {
 const _STAGE_VIDEOS_BY_TASK = {
   swap: ['vidSwapOrig', 'vidSwapOut', 'vidCurtOrig', 'vidCurtOut', 'vidXrayOrig', 'vidXrayOut'],
   video: ['vidMainOut'],
-  upscale: ['vidUpOut'],
+  upscale: ['vidUpOut', 'vidUpSideOrig', 'vidUpSideOut', 'vidUpCurtainOrig', 'vidUpCurtainOut'],
 };
 
 export function releaseStageVideos(exceptTask = '') {
@@ -245,7 +254,8 @@ export function releaseStageVideos(exceptTask = '') {
 }
 
 export function pauseAllStageVideos() {
-  ['vidSwapOrig', 'vidSwapOut', 'vidCurtOrig', 'vidCurtOut', 'vidXrayOrig', 'vidXrayOut', 'vidMainOut', 'vidUpOut'].forEach(id => {
+  ['vidSwapOrig', 'vidSwapOut', 'vidCurtOrig', 'vidCurtOut', 'vidXrayOrig', 'vidXrayOut', 'vidMainOut', 'vidUpOut',
+   'vidUpSideOrig', 'vidUpSideOut', 'vidUpCurtainOrig', 'vidUpCurtainOut'].forEach(id => {
     const v = document.getElementById(id);
     if (v) { try { v.pause(); } catch {} }
   });
@@ -429,6 +439,7 @@ export function renderActiveStage() {
       vidUp?.classList.add('hidden');
       releaseVideoEl(vidUp);
     }
+    applyUpCompare(has ? it : null);  // Local: before/after compare
     renderStageParamsFold('upscale', has ? it : null);
   } else {
     const has = !!(it && it.kind === 'image');
@@ -1078,6 +1089,79 @@ export function initSwapSeekSync() {
   });
 }
 
+/* ---------- Local: upscale before/after stage (own implementation) ---------- */
+const UP_CMP_MODES = ['side', 'curtain'];
+let _upMode = (() => { try { return localStorage.getItem('tela_up_stage_mode') || 'side'; } catch { return 'side'; } })();
+
+function _upPair(mode) {
+  const k = mode === 'side' ? 'Side' : 'Curtain';
+  return { box: document.getElementById(`up-${mode}-box`), outV: document.getElementById(`vidUp${k}Out`), origV: document.getElementById(`vidUp${k}Orig`),
+    outI: document.getElementById(`imgUp${k}Out`), origI: document.getElementById(`imgUp${k}Orig`) };
+}
+
+function _bindUpSync(outV, origV) {
+  if (!outV || !origV || outV._upSync) return;
+  outV._upSync = true;
+  const align = () => { if (Math.abs(origV.currentTime - outV.currentTime) > 0.05) { try { origV.currentTime = outV.currentTime; } catch {} } };
+  outV.addEventListener('play', () => { align(); origV.play().catch(() => {}); });
+  outV.addEventListener('pause', () => { origV.pause(); align(); });
+  outV.addEventListener('seeked', align);
+  outV.addEventListener('ratechange', () => { origV.playbackRate = outV.playbackRate; });
+  outV.addEventListener('timeupdate', () => { if (!outV.paused && Math.abs(origV.currentTime - outV.currentTime) > 0.25) align(); });
+}
+
+export function applyUpCompare(it) {
+  const orig = it?.orig_url || '';
+  const isVid = !!it && !/\.(png|jpe?g|webp)$/i.test(it.name || it.url || '');
+  const mode = orig && UP_CMP_MODES.includes(_upMode) ? _upMode : 'out';
+  document.getElementById('upCmpSeg')?.classList.toggle('hidden', !orig);
+  ['out', ...UP_CMP_MODES].forEach(m => document.getElementById(`upm-${m}`)?.classList.toggle('active', m === mode));
+  const outImg = document.getElementById('imgUpOut'), outVid = document.getElementById('vidUpOut');
+  if (it && mode !== 'out') {
+    outImg?.classList.add('hidden'); outVid?.classList.add('hidden'); releaseVideoEl(outVid);
+  }
+  UP_CMP_MODES.forEach(m => {
+    const p = _upPair(m), on = !!it && m === mode;
+    p.box?.classList.toggle('hidden', !on);
+    p.box?.classList.toggle('is-vid', on && isVid);
+    p.box?.classList.toggle('is-img', on && !isVid);
+    if (!on || !isVid) { releaseVideoEl(p.outV); releaseVideoEl(p.origV); }
+    if (!on) return;
+    if (isVid) {
+      if (p.outV.getAttribute('src') !== it.url) p.outV.src = it.url;
+      if (p.origV.getAttribute('src') !== orig) p.origV.src = orig;
+      _bindUpSync(p.outV, p.origV);
+    } else {
+      p.outI.src = it.url; p.origI.src = orig;
+    }
+  });
+  const tip = document.getElementById('upCurtTip');
+  if (tip) tip.textContent = isVid ? '左右移动鼠标拉帘 · 点击画面播放/暂停' : '左右移动鼠标拉帘';
+}
+
+export function setUpStage(m) {
+  _upMode = m;
+  try { localStorage.setItem('tela_up_stage_mode', m); } catch {}
+  pauseAllStageVideos();
+  if (activeStageItem?.kind === 'upscale') renderActiveStage(); else applyUpCompare(null);
+}
+
+export function upDragCurt(e) {
+  const box = document.getElementById('up-curtain-box');
+  const r = box?.getBoundingClientRect();
+  if (!r || r.width <= 0) return;
+  const cx = e.touches ? e.touches[0].clientX : e.clientX;
+  const p = Math.max(2, Math.min(98, ((cx - r.left) / r.width) * 100));
+  document.getElementById('upCurtTop').style.clipPath = `inset(0 0 0 ${p}%)`;
+  document.getElementById('upCurtLine').style.left = p + '%';
+}
+
+export function upTogglePlay() {
+  const v = document.getElementById('vidUpCurtainOut');
+  if (!v || !v.getAttribute('src')) return;
+  if (v.paused) v.play().catch(() => {}); else v.pause();
+}
+
 export function setSwapStage(m) {
   const prevMode = _activeSwapCompareMode();
   const prevIds = _swapPaneIds(prevMode);
@@ -1189,4 +1273,5 @@ registerActions({
   handoffImage, reuseActiveStageMeta, applyMetaParamsToWorkspace, toggleSwapPip,
   toggleSwapFullscreen, initSwapSeekSync, setSwapStage, updateXrayOpacity,
   resetXrayOpacity, dragCurt, syncPlaySwap, syncResetSwap, openOutputFolder,
+  setUpStage, upDragCurt, upTogglePlay, applyUpCompare, refreshGalleryAfterDelete,
 });

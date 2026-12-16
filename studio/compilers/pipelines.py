@@ -1532,7 +1532,7 @@ def compile_video_plan(
     cmd += v0521_flags_vid
     cmd += extra_tokens
     if "--preview" not in cmd:
-        cmd += ["--preview", "on"]
+        cmd += ["--preview", _lx.preview_value(cfg)]  # Local: TAEH3 if installed, else linear (no HF auto-download)
     if submode != "shots" or is_dub:
         cmd += ["--prompt", prompt_arg]
 
@@ -2414,7 +2414,7 @@ def compile_swap_plan(
     cmd += v0521_flags_sw
     cmd += extra_tokens
     if "--preview" not in cmd:
-        cmd += ["--preview", "on"]
+        cmd += ["--preview", _lx.preview_value(cfg)]  # Local: TAEH3 if installed, else linear (no HF auto-download)
     cmd += ["--prompt", prompt_arg]
 
     stage_sizes_sw, chained_two_pass_sw, post_upscale_cmd_sw, stage2_tmp_path_sw, cmd_display_sw = _finalize_chained_upscale_commands(
@@ -2819,7 +2819,7 @@ def compile_image_plan(
     cmd += v0521_flags_img
     cmd += extra_tokens
     if "--preview" not in cmd:
-        cmd += ["--preview", "on"]
+        cmd += ["--preview", _lx.preview_value(cfg)]  # Local: TAEH3 if installed, else linear (no HF auto-download)
     cmd += ["--prompt", prompt_arg, "-o", out_path_str]
 
     _enrich_vram_plan_policy(vplan, cmd)
@@ -3014,7 +3014,7 @@ def compile_upscale_plan(
     conflicts.extend(_audit_extra_cli_args(extra_tokens, gpu_cc, tela_version=tela_ver))
     cmd += extra_tokens
     if "--preview" not in cmd:
-        cmd += ["--preview", "on"]
+        cmd += ["--preview", _lx.preview_value(cfg)]  # Local: TAEH3 if installed, else linear (no HF auto-download)
     cmd += ["-o", out_path_str]
 
     mode_cn = {"low": "最低保守", "recommended": "推荐安全", "high": "最高激进", "custom": "手动自定义"}.get(resolved_bmode, "推荐安全")

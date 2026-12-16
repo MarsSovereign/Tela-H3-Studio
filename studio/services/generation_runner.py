@@ -1478,6 +1478,8 @@ def _worker_gen_upscale(
         "kind": "upscale",
         "path": str(out_path),
         "url": out_url,
+        # Local: source file for the before/after compare stage (only when it lives under outputs/)
+        "orig_url": outputs_url(in_p, Path(app_attr("OUTPUT_DIR", OUTPUT_DIR))) if in_p.is_file() else "",
         "name": out_path.name,
         "rel": out_rel,
         "output_rel": out_rel,

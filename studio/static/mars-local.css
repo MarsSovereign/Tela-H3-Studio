@@ -63,3 +63,14 @@
 .mars-pv-cancel.armed { background: #dc2626; color: #fff; }
 .mars-pv-cancel:disabled { opacity: .45; cursor: default; border-color: currentColor; color: inherit; }
 [data-theme="dark"] .mars-pv { background: #1f2329; color: #e6e6e6; border-color: #3a3f47; }
+
+/* Local: dialogue speaker highlight behind prompt boxes */
+.dlg-hl-wrap { position: relative; display: block; }
+.dlg-hl-back { position: absolute; overflow: hidden; white-space: pre-wrap; overflow-wrap: break-word;
+  color: transparent; pointer-events: none; box-sizing: border-box; border: 0; margin: 0; z-index: 2; }
+.dlg-s { color: transparent; border-radius: 3px; padding: 0; mix-blend-mode: multiply; }
+.dlg-s1 { background: rgba(37, 99, 235, 0.18); }
+.dlg-s2 { background: rgba(234, 88, 12, 0.20); }
+.dlg-s3 { background: rgba(22, 163, 74, 0.20); }
+.dlg-s4 { background: rgba(147, 51, 234, 0.18); }
+[data-theme="dark"] .dlg-s { mix-blend-mode: screen; }

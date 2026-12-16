@@ -621,6 +621,61 @@ def split_hud_preview(lines: list[str]) -> tuple[bytes | None, list[str], list[s
     return out.getvalue(), rest, info
 
 
+def _is_tela_taeh3(path) -> bool:
+    """tela's TAEH3 layout has 'decoder.*' keys; ComfyUI/kijai's 2D taeh3 ('1.weight', ...) is rejected by tela."""
+    import json as _json, struct as _struct
+    try:
+        with open(path, "rb") as fh:
+            n = _struct.unpack("<Q", fh.read(8))[0]
+            if n > 8_000_000:
+                return False
+            head = _json.loads(fh.read(n))
+        return any(k.startswith("decoder.") for k in head if k != "__metadata__")
+    except Exception:
+        return False
+
+
+def preview_value(cfg) -> str:
+    """'on' when a TAEH3 tela accepts is on disk; otherwise 'linear' so tela never tries its HuggingFace
+    auto-download (it stalls on networks without a proxy)."""
+    from pathlib import Path as _P
+    try:
+        from studio.core.config_store import _tela_runtime_env
+        env = _tela_runtime_env(cfg) or {}
+    except Exception:
+        env = {}
+    roots = [env.get("TELA_MODELS") or "", env.get("COMFYUI_MODELS") or "", str((cfg or {}).get("models_dir") or "")]
+    for root in roots:
+        if not root or root == "off":
+            continue
+        for sub in ("vae_approx", "vae"):
+            d = _P(root) / sub
+            if not d.is_dir():
+                continue
+            for p in d.glob("*taeh3*.safetensors"):
+                if _is_tela_taeh3(p):
+                    return "on"
+    return "linear"
+
+
+def upscale_source_url(kind, params, output_dir) -> str:
+    """/outputs/... URL of an upscale job's input file (for the before/after stage); '' when unknown or outside outputs/."""
+    from pathlib import Path as _P
+    if kind != "upscale" or not isinstance(params, dict):
+        return ""
+    src = str(params.get("input_path") or "").strip()
+    if not src:
+        return ""
+    try:
+        p = _P(src)
+        if not p.is_file():
+            return ""
+        rel = p.resolve().relative_to(_P(output_dir).resolve()).as_posix()
+    except (ValueError, OSError):
+        return ""
+    return "/outputs/" + rel if rel and rel != "." else ""
+
+
 def is_upscale_only(cmd: list[str]) -> bool:
     """A standalone/second-stage upscale run (tela render -i X --upscaler ..., no prompt): nothing worth previewing."""
     return "--upscaler" in cmd and "--prompt" not in cmd
@@ -643,6 +698,8 @@ def with_preview_scale(cmd: list[str]) -> list[str]:
 
 __all__ = [
     "is_upscale_only",
+    "upscale_source_url",
+    "preview_value",
     "frozen_update_check",
     "fp16_video_vae_path",
     "split_hud_preview",

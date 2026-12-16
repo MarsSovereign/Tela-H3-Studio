@@ -22,6 +22,7 @@ from studio.compilers.media_grid import (
     infer_ckpt_precision,
     infer_ckpt_role,
     infer_lora_family,
+    turbo_lora_steps,
     infer_lora_role,
     is_accel_lora,
     validate_knots_csv,
@@ -361,7 +362,7 @@ def _resolve_effective_sampler(
         return "piflow"
     if lora_fam == "pika":
         return "lcm"
-    if lora_fam in ("lightx2v", "pika_8step", "anyflow2"):
+    if lora_fam in ("lightx2v", "pika_8step", "anyflow2", "turbo"):  # Local: + other N-step turbo LoRAs
         return "euler"
     if has_knots:
         return "lcm" if "pika" in lora_low else "euler"
@@ -599,7 +600,7 @@ def select_quant_and_lora_flags(
     is_omni = _infer_is_fasth3_omni(checkpoint)
     if eff_cfg > 1.0:
         flags += ["--cfg", f"{eff_cfg:g}"]
-    elif samp in NATIVE_SAMPLERS or lora_low == "none" or lora_fam in ("lightx2v", "pika", "pika_8step", "anyflow2") or has_dwd or is_omni:
+    elif samp in NATIVE_SAMPLERS or lora_low == "none" or lora_fam in ("lightx2v", "pika", "pika_8step", "anyflow2", "turbo") or has_dwd or is_omni:
         flags += ["--cfg", "1.0"]
 
     eff_shift = (shift or "").strip()
@@ -633,6 +634,8 @@ def select_quant_and_lora_flags(
             flags += ["--steps", "4"]
         elif lora_fam == "pika":
             flags += ["--knots", PIKA_6STEP_KNOTS]
+        elif lora_fam in ("lightx2v", "turbo") and turbo_lora_steps(lora_file):
+            flags += ["--steps", str(turbo_lora_steps(lora_file))]  # Local: e.g. lightx2v_turbo_4step → 4, not 8
         elif lora_fam in ("lightx2v", "pika_8step"):
             flags += ["--steps", "8"]
         elif is_omni and lora_low == "none":
@@ -1241,6 +1244,8 @@ def _infer_default_total_steps(
     fam = (lora_family or "").lower()
     if "anyflow2" in lr_low or fam == "anyflow2" or sp_low == "piflow" or "dwd" in lr_low:
         return 4
+    if fam in ("lightx2v", "turbo") and turbo_lora_steps(lr_low):
+        return turbo_lora_steps(lr_low)  # Local
     if "lightx2v" in lr_low or fam == "lightx2v" or "fasth3" in ck_low:
         return 8
     if "pika" in lr_low or fam == "pika" or "ref2va" in lr_low:

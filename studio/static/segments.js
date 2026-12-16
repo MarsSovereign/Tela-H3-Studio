@@ -437,6 +437,7 @@
         <textarea class="sq-ta" rows="3" data-seg="${s.id}" placeholder="第 ${n} 段画面与声音描述。输入 @ 可插入素材编号" oninput="SeqUI.prompt('${s.id}', this)" onkeydown="SeqUI.promptKey(event,'${s.id}')">${H(s.prompt)}</textarea>
         <div class="sq-row sq-ai">
           <button type="button" class="sq-add" ${aiBusy[s.id] ? 'disabled' : ''} onclick="SeqUI.ai('${s.id}')" title="用「设置」里的大模型，按本段的类型和素材写成 H3 提示词（会替换上面的文字，可以还原）">${aiBusy[s.id] ? '写词中…' : '✨ AI 写词'}</button>
+          <button type="button" class="sq-add" onclick="telaInsertDialog(this.closest('.sq-card').querySelector('textarea.sq-ta[data-seg]'))" title="插入一句台词：(S1) says: <d>[Chinese] …</d>，再点一次换下一个说话人">+ 台词</button>
           <span class="sq-sub">${H(aiRequest(s, i).label || '')}</span>
           ${s.aiPrev != null && !aiBusy[s.id] ? `<button type="button" class="sq-add" onclick="SeqUI.aiUndo('${s.id}')" title="换回 AI 写词前的文字">↶ 还原</button>` : ''}
         </div>
@@ -723,7 +724,7 @@
     popEl.querySelectorAll('.sq-pop-i').forEach(it => it.addEventListener('mousedown', (e) => {
       e.preventDefault();
       const pos = ta.selectionStart;
-      const before = ta.value.slice(0, pos).replace(/@$/, '');
+      const before = ta.value.slice(0, pos).replace(/[@＠]$/, '');
       ta.value = before + it.dataset.tag + ta.value.slice(pos);
       seg.prompt = ta.value;
       hidePop(); save();
@@ -787,7 +788,7 @@
       s.prompt = ta.value; save();
       const chip = ta.closest('.sq-card')?.querySelector('.sq-st');
       if (chip) chip.outerHTML = statusChip(s);
-      if (ta.value.slice(ta.selectionStart - 1, ta.selectionStart) === '@') showPop(ta, s); else hidePop();
+      if (/[@＠]/.test(ta.value.slice(ta.selectionStart - 1, ta.selectionStart))) showPop(ta, s); else hidePop();  // Local: ＠ too
     },
     promptKey(e) { if (e.key === 'Escape') hidePop(); },
     async ai(id) {
@@ -1021,6 +1022,7 @@
         dependents(P.segs.indexOf(sg)).forEach(j => { P.segs[j].run = true; redo.add(j + 1); });
       });
       save(); render();
+      if ((res.outputs || []).length || (res.deleted || []).length) globalThis.refreshGalleryAfterDelete?.();  // Local: the deleted takes' videos leave the gallery now
       const n = (res.deleted || []).length, o = (res.outputs || []).length;
       toast(`已删除 ${n} 个版本` + (o ? `、画廊里 ${o} 个片段` : '') + (redo.size ? `；承接的第 ${[...redo].sort((a, b) => a - b).join('、')} 段已勾上运行` : ''));
     },

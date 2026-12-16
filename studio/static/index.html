@@ -515,6 +515,7 @@
           <div style="display:flex;gap:5px;">
             <button type="button" class="btn btn-sm" onclick="openPromptGuideModal('video')">提示词参考</button>
             <button class="btn btn-sm" onclick="insertCutSymbol()" title="插入 || 分窗符：仅在需要分段接力生成时使用；不加 || 默认整段一次直出">+ ||</button>
+            <button type="button" class="btn btn-sm" onclick="telaInsertDialog('bVidPrompt')" title="插入一句台词：(S1) says: &lt;d&gt;[Chinese] …&lt;/d&gt;，再点一次换下一个说话人">+ 台词</button>
             <button type="button" class="btn btn-sm prompt-exp-btn" onclick="openPromptExpand('bVidPrompt','视频分镜提示词')">⤢ 放大</button>
             <button class="btn btn-sm btn-blue" onclick="aiVideoPrompt(this)">AI 帮我写</button>
           </div>
@@ -1033,6 +1034,7 @@
           <div style="display:flex;gap:5px;">
             <button type="button" class="btn btn-sm" onclick="openPromptGuideModal('video')">提示词参考</button>
             <button class="btn btn-sm" onclick="insertCutSymbol()" title="插入 || 分窗符：仅在需要分段接力生成时使用；不加 || 默认整段一次直出">+ ||</button>
+            <button type="button" class="btn btn-sm" onclick="telaInsertDialog('pVidPrompt')" title="插入一句台词：(S1) says: &lt;d&gt;[Chinese] …&lt;/d&gt;，再点一次换下一个说话人">+ 台词</button>
             <button class="btn btn-sm" onclick="fillVidTemplate()">官方模板</button>
             <button class="btn btn-sm btn-blue" onclick="aiVideoPrompt(this)">AI 写词 / 扩写</button>
           </div>
@@ -2789,6 +2791,11 @@
           <span class="sub mono" id="stUpMeta" style="margin-left:8px;"></span>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <div class="seg hidden" id="upCmpSeg" style="padding:2px;" title="和超分前的原片对比">
+            <button class="seg-item" id="upm-out" style="padding:3px 9px;font-size:12px;" onclick="setUpStage('out')">成片</button>
+            <button class="seg-item" id="upm-side" style="padding:3px 9px;font-size:12px;" onclick="setUpStage('side')">并排对比</button>
+            <button class="seg-item" id="upm-curtain" style="padding:3px 9px;font-size:12px;" onclick="setUpStage('curtain')">拖拽卷帘</button>
+          </div>
           <button class="btn btn-sm hidden" id="stUpReuse" onclick="reuseActiveStageMeta()">复用参数</button>
           <button class="btn btn-sm hidden" id="stUpAgain" onclick="handoffActiveToUpscale()">继续再超分</button>
           <button type="button" class="btn btn-sm hidden" id="stUpClear" onclick="clearActiveStage()" title="仅清空右侧预览区，不删除本地文件">清除预览</button>
@@ -2802,6 +2809,16 @@
       <div id="stUpMedia" class="stage-media-wrap hidden" style="background:var(--soft);padding:12px;">
         <img id="imgUpOut" class="hidden" style="cursor:zoom-in;border-radius:8px;" onclick="window.open(this.src,'_blank')" />
         <video id="vidUpOut" class="hidden" controls playsinline></video>
+        <div class="compare-split up-cmp hidden" id="up-side-box">
+          <div class="compare-pane"><span class="cap-pill">超分前</span><img id="imgUpSideOrig" alt="" /><video id="vidUpSideOrig" muted loop playsinline></video></div>
+          <div class="compare-pane"><span class="cap-pill" style="background:rgba(37,99,235,0.85);">超分后</span><img id="imgUpSideOut" alt="" /><video id="vidUpSideOut" controls loop playsinline></video></div>
+        </div>
+        <div class="curtain-box up-cmp hidden" id="up-curtain-box" onmousemove="upDragCurt(event)" ontouchmove="upDragCurt(event)" onclick="upTogglePlay(event)">
+          <div class="curtain-layer"><span class="cap-pill">超分前</span><img id="imgUpCurtainOrig" alt="" /><video id="vidUpCurtainOrig" muted loop playsinline></video></div>
+          <div class="curtain-layer curtain-top" id="upCurtTop"><span class="cap-pill" style="left:auto;right:10px;background:rgba(37,99,235,0.85);">超分后</span><img id="imgUpCurtainOut" alt="" /><video id="vidUpCurtainOut" loop playsinline></video></div>
+          <div class="curtain-line" id="upCurtLine"><div class="curtain-knob">↔</div></div>
+          <div class="up-cmp-tip" id="upCurtTip">左右移动鼠标拉帘 · 点击画面播放/暂停</div>
+        </div>
       </div>
       <details class="fold stage-params-fold hidden" id="stParamsFold-upscale">
         <summary><span>生成参数</span><span class="sub mono" id="stParamsBrief-upscale"></span></summary>
@@ -3715,6 +3732,7 @@
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <div style="display:flex;gap:6px;align-items:center;">
           <button type="button" class="btn btn-sm" id="btnExpandCut" onclick="insertCutInExpanded()">+ || 切镜符</button>
+          <button type="button" class="btn btn-sm" onclick="telaInsertDialog('promptExpandTextarea')" title="插入一句台词：(S1) says: &lt;d&gt;[Chinese] …&lt;/d&gt;，再点一次换下一个说话人">+ 台词</button>
           <button type="button" class="btn btn-sm" onclick="clearExpandedPrompt()">清空内容</button>
         </div>
         <span class="sub mono" id="promptExpandStats">0 字</span>

@@ -760,6 +760,18 @@ def _is_audio_path(p: str) -> bool:
     return Path(clean_p).suffix.lower() in (".wav", ".mp3", ".m4a", ".flac", ".ogg")
 
 
+_TURBO_STEPS_RE = re.compile(r"(?<![a-z0-9])(\d{1,2})[-_ ]?steps?(?![a-z0-9])")
+
+
+def turbo_lora_steps(lora: str) -> int:
+    """Local: step count a distilled LoRA was trained for, read from its file name ("ref2v_turbo_4step",
+    "TaoMate-...-3Step", "fasth3_vsa_4-steps"); 0 when the name carries none. "step600" (training step) is ignored."""
+    name = re.split(r"[\\/]", (lora or "").strip())[-1].lower()
+    m = _TURBO_STEPS_RE.search(name)
+    n = int(m.group(1)) if m else 0
+    return n if 1 <= n <= 16 else 0
+
+
 def infer_lora_family(lora: str) -> str:
     low = (lora or "").strip().lower()
     if low in ("", "none", "auto"):
@@ -774,6 +786,8 @@ def infer_lora_family(lora: str) -> str:
         return "lightx2v"
     if "pika" in low:
         return "pika_8step" if "8step" in low else "pika"
+    if turbo_lora_steps(low):
+        return "turbo"  # Local: other N-step distilled LoRAs (ref2v/fl2v turbo, DMAD, TaoMate, FastH3 VSA ...)
     return "style"
 
 
@@ -1069,6 +1083,7 @@ __all__ = [
     "infer_ckpt_precision",
     "infer_ckpt_role",
     "infer_lora_family",
+    "turbo_lora_steps",
     "infer_lora_role",
     "is_accel_lora",
     "parse_and_validate_pins",

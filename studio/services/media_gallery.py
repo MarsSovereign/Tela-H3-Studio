@@ -40,6 +40,7 @@ from studio.compilers.pipelines import (
     compile_upscale_plan,
     compile_video_plan,
 )
+from studio import local_ext as _lx  # Local
 from studio.compilers.solver_guards import _plan_readiness, compute_vram_budget_presets
 from studio.compilers.specs_features import _compute_pipeline_stage_sizes
 from studio.core.config_store import _fallback_model_roots, load_config
@@ -1509,7 +1510,8 @@ def list_gallery_items(
                 "path": str(p),
                 "url": item_url,
                 "thumb_url": _thumb_url_for_output(item_url, width=360, version=int(st_stat.st_mtime)),
-                "orig_url": f"/outputs/{folder}/{sub}{orig_pair.name}" if orig_pair.is_file() else "",
+                "orig_url": (f"/outputs/{folder}/{sub}{orig_pair.name}" if orig_pair.is_file()
+                             else _lx.upscale_source_url(item_kind, params_meta, app_attr("OUTPUT_DIR", OUTPUT_DIR))),  # Local
                 "mtime": st_stat.st_mtime,
                 "time_str": datetime.datetime.fromtimestamp(st_stat.st_mtime).strftime("%m-%d %H:%M"),
                 "created_at": created_iso,

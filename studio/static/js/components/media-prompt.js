@@ -773,7 +773,8 @@ export function renderRefPop() {
 
 export function updateRefPop(ta) {
   const pos = ta.selectionStart ?? 0;
-  const m = ta.value.slice(0, pos).match(/(^|[^\w@])@([^\s\n@]{0,20})$/u);
+  // Local: the Chinese IME's full-width ＠ works too
+  const m = ta.value.slice(0, pos).match(/(^|[^\w@＠])[@＠]([^\s\n@＠]{0,20})$/u);
   if (!m) { hideRefPop(); return; }
   const at = pos - m[2].length - 1;
   const all = getRefCandidatesForInput(ta);
@@ -819,7 +820,9 @@ export function bindRefAutocomplete(ta) {
       e.preventDefault(); hideRefPop();
     }
   });
-  ta.addEventListener('blur', () => setTimeout(hideRefPop, 150));
+  ta.addEventListener('compositionend', () => updateRefPop(ta));  // Local: IME commits (＠) after the input event
+  // Local: only close a popover that still belongs to this box (moving into the expand editor must not close the new one)
+  ta.addEventListener('blur', () => setTimeout(() => { if (refPopState.el === ta && document.activeElement !== ta) hideRefPop(); }, 150));
 }
 
 /* ================= REFMOD MANAGEMENT & BUILDER MODAL ================= */
@@ -1139,6 +1142,10 @@ export function buildSwapTemplateText({ style, target, role, subjectLead, resolv
   const noteClause = sceneNote ? ` Scene guidance: ${sceneNote}.` : '';
   return `Replace ${target} in <Video 1> with ${role} from <Picture 1>${extraClause}, keeping the exact face, hairstyle, skin tone, and clothing from <Picture 1> consistent in every frame, repeating the same actions and timing, and keeping the ${others} from <Video 1>.${noteClause}`;
 }
+
+// Local: mars-local.js (classic script, loaded first) defines the dialogue helper; register it like every inline handler
+const _telaInsertDialog = globalThis.telaInsertDialog;
+if (typeof _telaInsertDialog === 'function') registerActions({ telaInsertDialog: _telaInsertDialog });
 
 registerActions({
   loadPromptBank,

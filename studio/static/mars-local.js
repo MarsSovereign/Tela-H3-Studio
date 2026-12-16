@@ -776,3 +776,96 @@ Object.assign(globalThis, {
   marsAfterRefreshCompatibilitySelects, marsOnBoot, marsAfterFillImgCkpt, marsIdeogramBadge, marsIdeogramMagic, saveWorkspaceNow, marsClearWorkspaceSession, marsWsRestoring,
   marsPreviewReset, marsPreviewFrame, marsPreviewIdle,
 });
+
+// ------------------------------------------------------------------ Local: dialogue helper
+// H3 dialogue format (same as the AI prompt rules): (S1) says: <d>[Chinese] line</d>
+// "+ 台词" inserts one line at the caret, alternating speakers; speaker lines get a colour band behind the text.
+const DIALOG_HL_SELECTOR = '#bVidPrompt, #pVidPrompt, #promptExpandTextarea, textarea.sq-ta[data-seg]';
+
+function _dialogNextSpeaker(text, caret) {
+  const all = [...text.matchAll(/\(S(\d+)\)/g)];
+  if (!all.length) return 1;
+  const ids = [...new Set(all.map(m => Number(m[1])))].sort((a, b) => a - b);
+  const before = all.filter(m => m.index < caret);
+  const last = before.length ? Number(before[before.length - 1][1]) : ids[ids.length - 1];
+  if (ids.length < 2) return last === 1 ? 2 : 1;
+  return ids[(ids.indexOf(last) + 1) % ids.length];
+}
+
+function telaInsertDialog(target) {
+  const ta = typeof target === 'string' ? document.getElementById(target) : target;
+  if (!ta) return;
+  const v = ta.value, pos = ta.selectionStart ?? v.length, end = ta.selectionEnd ?? pos;
+  const n = _dialogNextSpeaker(v, pos);
+  const lang = String(window.I18n?.language || 'zh-CN').startsWith('zh') ? 'Chinese' : 'English';
+  const head = `(S${n}) says: <d>[${lang}] `;
+  const picked = v.slice(pos, end);
+  const lead = pos > 0 && v[pos - 1] !== '\n' ? '\n' : '';
+  ta.value = v.slice(0, pos) + lead + head + picked + '</d>' + v.slice(end);
+  const caret = pos + lead.length + head.length + picked.length;
+  ta.focus();
+  ta.setSelectionRange(caret, caret);
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+  if (ta.selectionStart !== caret) ta.setSelectionRange(caret, caret);
+}
+
+function _dialogEsc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+function _dialogPaint(ta, back) {
+  const t = ta.value;
+  let html = '', at = 0;
+  for (const m of t.matchAll(/\(S(\d+)\)[^\n]*?(?:<\/d>|(?=\n)|$)/g)) {
+    if (!m[0]) continue;
+    html += _dialogEsc(t.slice(at, m.index)) + `<mark class="dlg-s dlg-s${(Number(m[1]) - 1) % 4 + 1}">${_dialogEsc(m[0])}</mark>`;
+    at = m.index + m[0].length;
+  }
+  html += _dialogEsc(t.slice(at)) + (t.endsWith('\n') ? ' ' : '');
+  back.innerHTML = html;
+  const cs = getComputedStyle(ta);
+  back.style.left = cs.borderLeftWidth; back.style.top = cs.borderTopWidth;
+  back.style.width = ta.clientWidth + 'px'; back.style.height = ta.clientHeight + 'px';
+  back.scrollTop = ta.scrollTop;
+  ta._dlgLast = t;
+}
+
+function telaDialogHL(ta) {
+  if (!ta || ta._dlgHL || !ta.parentNode) return;
+  ta._dlgHL = true;
+  const cs = getComputedStyle(ta);
+  const wrap = document.createElement('div');
+  wrap.className = 'dlg-hl-wrap';
+  const back = document.createElement('div');
+  back.className = 'dlg-hl-back';
+  back.setAttribute('aria-hidden', 'true');
+  back.setAttribute('data-i18n-skip', '');
+  ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'paddingTop', 'paddingRight', 'paddingBottom',
+    'paddingLeft', 'tabSize', 'textIndent', 'borderRadius'].forEach(k => { back.style[k] = cs[k]; });
+  const focused = document.activeElement === ta;
+  ta.parentNode.insertBefore(wrap, ta);
+  wrap.appendChild(back);
+  wrap.appendChild(ta);
+  if (focused) ta.focus();
+  ta.classList.add('dlg-hl-ta');
+  const paint = () => _dialogPaint(ta, back);
+  ta.addEventListener('input', paint);
+  ta.addEventListener('scroll', () => { back.scrollTop = ta.scrollTop; });
+  if (window.ResizeObserver) new ResizeObserver(paint).observe(ta);
+  ta._dlgPaint = paint;
+  paint();
+}
+
+function _dialogScan(root) {
+  if (!root || !root.querySelectorAll) return;
+  if (root.matches?.(DIALOG_HL_SELECTOR)) telaDialogHL(root);
+  root.querySelectorAll(DIALOG_HL_SELECTOR).forEach(telaDialogHL);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  _dialogScan(document.body);
+  new MutationObserver(list => list.forEach(r => r.addedNodes.forEach(n => n.nodeType === 1 && _dialogScan(n))))
+    .observe(document.body, { childList: true, subtree: true });
+  // values set from code (state sync, AI 写词, recipes) fire no input event: repaint visible boxes when they change
+  setInterval(() => document.querySelectorAll('.dlg-hl-ta').forEach(ta => {
+    if (ta.offsetParent && ta._dlgLast !== ta.value) ta._dlgPaint?.();
+  }), 600);
+});

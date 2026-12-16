@@ -5618,5 +5618,19 @@
   "附加更多 LoRA": "More extra LoRAs",
   "添加 Dial": "Add Dial",
   "+ 添加 RefMod": "+ Add RefMod",
-  "添加 RefMod": "Add RefMod"
+  "添加 RefMod": "Add RefMod",
+  "插入一句台词：(S1) says: <d>[Chinese] …</d>，再点一次换下一个说话人": "Insert a dialogue line: (S1) says: <d>[Chinese] …</d>; click again for the next speaker",
+  "插入一句台词": "Insert a dialogue line",
+  "再点一次换下一个说话人": "click again for the next speaker",
+  "+ 台词": "+ Dialogue",
+  "台词": "Dialogue",
+  "超分前": "Before",
+  "超分后": "After",
+  "成片": "Result",
+  "并排对比": "Side by side",
+  "和超分前的原片对比": "Compare with the source before upscaling",
+  "左右移动鼠标拉帘 · 点击画面播放/暂停": "Move the mouse left/right to slide · click the picture to play/pause",
+  "左右移动鼠标拉帘": "Move the mouse left/right to slide",
+  "点击画面播放/暂停": "click the picture to play/pause",
+  "点击画面播放": "click the picture to play"
 }

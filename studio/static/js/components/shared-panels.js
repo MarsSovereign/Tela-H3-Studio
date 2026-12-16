@@ -508,15 +508,15 @@ export function populateModelSelectors() {
       && fn !== 'h3_upscaler_lms_v0.1_fp32.safetensors';
   });
   const luExtraOpts = extraLus.map(u => `<option value="${esc(u.filename)}" data-i18n-skip>${esc(u.filename)} (${u.size_gb}G)</option>`).join('');
-  const luHtml = `<option value="off">关闭</option><option value="auto">自动选择已装二采模型</option>`
+  const luHtml = `<option value="off">关闭</option><option value="auto">自动选择已装的放大模型</option>`
     + `<option value="3d_conv_v1">H3 3D-Conv v1 · 自然通用${has3d ? ' · 已就绪' : ' (未下载)'}</option>`
     + `<option value="lms_v01">H3 LMS v0.1 · 锐度增强${hasLms ? ' · 已就绪' : ' (未下载)'}</option>${luExtraOpts}`;
   _spFillKeep('pvLatentUpscaler', luHtml, state.video.latentUpscaler || 'off');
   _spFillKeep('psLatentUpscaler', luHtml, state.swap.latentUpscaler || 'off');
 
   const bLuHtml = `<option value="off">关闭（标准单段直出）</option>`
-    + `<option value="3d_conv_v1">H3 3D-Conv v1 · 2× 潜空间二采（自然通用）${has3d ? ' · 已就绪' : ' (未下载)'}</option>`
-    + `<option value="lms_v01">H3 LMS v0.1 · 2× 潜空间二采（锐度增强）${hasLms ? ' · 已就绪' : ' (未下载)'}</option>${luExtraOpts}`;
+    + `<option value="3d_conv_v1">H3 3D-Conv v1 · 2× 潜空间放大（自然通用）${has3d ? ' · 已就绪' : ' (未下载)'}</option>`
+    + `<option value="lms_v01">H3 LMS v0.1 · 2× 潜空间放大（锐度增强）${hasLms ? ' · 已就绪' : ' (未下载)'}</option>${luExtraOpts}`;
   _spFillKeep('bVidLatentUpscaler', bLuHtml, state.video.latentUpscaler || 'off');
   _spFillKeep('bSwapLatentUpscaler', bLuHtml, state.swap.latentUpscaler || 'off');
 
@@ -1288,6 +1288,7 @@ export function syncLatentUpscale(kind, field, val) {
   document.getElementById(px + 'LuRefineRow')?.classList?.toggle('hidden', lm !== 'refine');
   _refreshRefineStepsHint(kind);
   _refreshSplitHint(kind);
+  _refreshLuModeHint(kind);
   _refreshChainedUpscaleUi(kind);
   invokeAction('schedulePreview');
 }
@@ -1331,7 +1332,21 @@ export function _refreshRefineStepsHint(kind, luMeta = null) {
     baseSteps = rawSteps > 0 ? rawSteps : defSteps;
     stage2Steps = Math.max(Math.min(baseSteps, 4), Math.ceil(baseSteps * dn));
   }
-  el.textContent = `预计二段高分精修约 ${stage2Steps} 步（总 ${baseSteps} 步 × denoise ${dn.toFixed(2)}，至少 4 步）`;
+  // Local: tela takes no stage-2 step count for this mode; it derives it from the stage-1 steps and denoise
+  el.textContent = `放大后精修约 ${stage2Steps} 步（一采 ${baseSteps} 步 × denoise ${dn.toFixed(2)}，由 tela 自动算）`;
+}
+
+// Local: one plain sentence under the mode picker saying what the selected mode does
+const LU_MODE_HINTS = {
+  split: '类 SelfLift：一套步数切成两段，前面的步数在小图上跑，用潜空间放大模型放大后，剩下的步数在画布尺寸上跑完。',
+  refine: 'upscale+refine：小图先按一采步数完整跑完 → 用潜空间放大模型放大到画布尺寸 → 再用一采的同一个模型和设置加噪精修。精修步数没法单独设，由 tela 按「一采步数 × denoise」算。',
+  upscale_only: '只放大不重采：小图完整跑完 → 用潜空间放大模型放大到画布尺寸 → 直接解码出片，不再采样。',
+};
+
+export function _refreshLuModeHint(kind) {
+  const px = kind === 'video' ? 'pv' : 'ps';
+  const el = document.getElementById(px + 'LuModeHint');
+  if (el) el.textContent = LU_MODE_HINTS[(state[kind] || {}).latentUpscalerMode || 'split'] || '';
 }
 
 export function syncControlField(kind, field, val) {

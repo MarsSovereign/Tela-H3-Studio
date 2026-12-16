@@ -432,12 +432,12 @@ export function renderModelManager() {
       ids: ['seedvr2_7b_sharp_dit', 'seedvr2_ema_vae']
     },
     {
-      id: 'latent_upscaler', title: 'H3 3D-Conv v1 潜空间二采',
-      sub: '0.6G · 原版 3D-Conv 潜空间二采 · 自然通用 (v0.5.20+)',
+      id: 'latent_upscaler', title: 'H3 3D-Conv v1 潜空间放大模型',
+      sub: '0.6G · 原版 3D-Conv 潜空间放大 · 自然通用 (v0.5.20+)',
       ids: ['latent_upscaler_3d_conv']
     },
     {
-      id: 'latent_upscaler_lms', title: 'H3 LMS v0.1 锐度潜空间二采',
+      id: 'latent_upscaler_lms', title: 'H3 LMS v0.1 锐度潜空间放大模型',
       sub: '0.6G · 社区 LMS 锐度微调版 · 边缘更清晰 (v0.5.20+)',
       ids: ['latent_upscaler_lms_v01']
     },

@@ -381,8 +381,8 @@
           </div>
           <select id="bSwapLatentUpscaler" onchange="syncLatentUpscale('swap', 'latentUpscaler', this.value)">
             <option value="off">关闭（标准单段直出）</option>
-            <option value="3d_conv_v1">H3 3D-Conv v1 · 2× 潜空间二采（自然通用）</option>
-            <option value="lms_v01">H3 LMS v0.1 · 2× 潜空间二采（锐度增强）</option>
+            <option value="3d_conv_v1">H3 3D-Conv v1 · 2× 潜空间放大（自然通用）</option>
+            <option value="lms_v01">H3 LMS v0.1 · 2× 潜空间放大（锐度增强）</option>
           </select>
           <div id="bSwapLuBindHint" class="sub hidden" style="margin-top:4px;"></div>
         </div>
@@ -624,8 +624,8 @@
           </div>
           <select id="bVidLatentUpscaler" onchange="syncLatentUpscale('video', 'latentUpscaler', this.value)">
             <option value="off">关闭（标准单段直出）</option>
-            <option value="3d_conv_v1">H3 3D-Conv v1 · 2× 潜空间二采（自然通用）</option>
-            <option value="lms_v01">H3 LMS v0.1 · 2× 潜空间二采（锐度增强）</option>
+            <option value="3d_conv_v1">H3 3D-Conv v1 · 2× 潜空间放大（自然通用）</option>
+            <option value="lms_v01">H3 LMS v0.1 · 2× 潜空间放大（锐度增强）</option>
           </select>
           <div id="bVidLuBindHint" class="sub hidden" style="margin-top:4px;"></div>
         </div>
@@ -1525,7 +1525,7 @@
           <div id="pvLuBody" class="stack hidden" style="gap:9px;">
             <div class="g3">
               <div>
-                <div class="lbl">潜空间二采模型（二选一）</div>
+                <div class="lbl">潜空间放大模型（二选一，只放大不采样）</div>
                 <select id="pvLatentUpscaler" onchange="syncLatentUpscale('video','latentUpscaler',this.value)">
                   <option value="off">关闭</option>
                 </select>
@@ -1534,7 +1534,7 @@
                 <div class="lbl">二阶段调度模式</div>
                 <select id="pvLuMode" onchange="syncLatentUpscale('video','mode',this.value)">
                   <option value="split">split（类 SelfLift）</option>
-                  <option value="refine">refine（跑完再精修）</option>
+                  <option value="refine">upscale+refine（放大后同模型精修）</option>
                   <option value="upscale_only">upscale_only（只放大不重采）</option>
                 </select>
               </div>
@@ -1543,14 +1543,15 @@
                 <input type="number" class="mono" id="pvLuRatio" value="0.5" min="0.25" max="0.95" step="0.05" title="画布分辨率就是最终输出；先按画布 × 比例的小图出片，再放大回画布尺寸" oninput="syncLatentUpscale('video','ratio',this.value)" />
               </div>
             </div>
+            <div id="pvLuModeHint" class="sub" style="margin-top:-2px;line-height:1.5;"></div>
             <div id="pvLuBindHint" class="sub" style="margin-top:-2px;"></div>
             <div id="pvLuSplitRow" class="g2" style="align-items:end;">
               <div><div class="lbl">高分步数 hires steps（留空自动）</div><input type="number" class="mono" id="pvLuS2" value="" placeholder="自动" min="1" max="32" title="总步数里最后几步在画布尺寸（大图）上跑，前面的步数在小图上跑" oninput="syncLatentUpscale('video','s2',this.value)" /></div>
               <div class="refine-hint-box mono" id="pvLuSplitHint"></div>
             </div>
             <div id="pvLuRefineRow" class="g2 hidden" style="align-items:end;">
-              <div><div class="lbl">二段重绘强度 denoise (0–1)</div><input type="number" class="mono" id="pvLuDenoise" value="0.45" min="0.05" max="1.0" step="0.05" oninput="syncLatentUpscale('video','denoise',this.value)" /></div>
-              <div class="refine-hint-box mono" id="pvLuRefineStepsHint">二段高分精修约 4 步</div>
+              <div><div class="lbl">精修强度 denoise (0–1)</div><input type="number" class="mono" id="pvLuDenoise" value="0.45" min="0.05" max="1.0" step="0.05" oninput="syncLatentUpscale('video','denoise',this.value)" /></div>
+              <div class="refine-hint-box mono" id="pvLuRefineStepsHint"></div>
             </div>
           </div>
         </div>
@@ -2074,7 +2075,7 @@
           <div id="psLuBody" class="stack hidden" style="gap:9px;">
             <div class="g3">
               <div>
-                <div class="lbl">潜空间二采模型（二选一）</div>
+                <div class="lbl">潜空间放大模型（二选一，只放大不采样）</div>
                 <select id="psLatentUpscaler" onchange="syncLatentUpscale('swap','latentUpscaler',this.value)">
                   <option value="off">关闭</option>
                 </select>
@@ -2083,7 +2084,7 @@
                 <div class="lbl">二阶段调度模式</div>
                 <select id="psLuMode" onchange="syncLatentUpscale('swap','mode',this.value)">
                   <option value="split">split（类 SelfLift）</option>
-                  <option value="refine">refine（跑完再精修）</option>
+                  <option value="refine">upscale+refine（放大后同模型精修）</option>
                   <option value="upscale_only">upscale_only（只放大不重采）</option>
                 </select>
               </div>
@@ -2092,14 +2093,15 @@
                 <input type="number" class="mono" id="psLuRatio" value="0.5" min="0.25" max="0.95" step="0.05" title="画布分辨率就是最终输出；先按画布 × 比例的小图出片，再放大回画布尺寸" oninput="syncLatentUpscale('swap','ratio',this.value)" />
               </div>
             </div>
+            <div id="psLuModeHint" class="sub" style="margin-top:-2px;line-height:1.5;"></div>
             <div id="psLuBindHint" class="sub" style="margin-top:-2px;"></div>
             <div id="psLuSplitRow" class="g2" style="align-items:end;">
               <div><div class="lbl">高分步数 hires steps（留空自动）</div><input type="number" class="mono" id="psLuS2" value="" placeholder="自动" min="1" max="32" title="总步数里最后几步在画布尺寸（大图）上跑，前面的步数在小图上跑" oninput="syncLatentUpscale('swap','s2',this.value)" /></div>
               <div class="refine-hint-box mono" id="psLuSplitHint"></div>
             </div>
             <div id="psLuRefineRow" class="g2 hidden" style="align-items:end;">
-              <div><div class="lbl">二段重绘强度 denoise (0–1)</div><input type="number" class="mono" id="psLuDenoise" value="0.45" min="0.05" max="1.0" step="0.05" oninput="syncLatentUpscale('swap','denoise',this.value)" /></div>
-              <div class="refine-hint-box mono" id="psLuRefineStepsHint">二段高分精修约 4 步</div>
+              <div><div class="lbl">精修强度 denoise (0–1)</div><input type="number" class="mono" id="psLuDenoise" value="0.45" min="0.05" max="1.0" step="0.05" oninput="syncLatentUpscale('swap','denoise',this.value)" /></div>
+              <div class="refine-hint-box mono" id="psLuRefineStepsHint"></div>
             </div>
           </div>
         </div>

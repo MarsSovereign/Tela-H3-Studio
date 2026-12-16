@@ -11,7 +11,7 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 
 ### Changed
 - **Latent two-stage upscale works like ComfyUI SelfLift**: the canvas is the final output size; set the small-image ratio (stage 1 renders at canvas × ratio) and, for split, the hires steps (S1 = total − hires). The separate S1, split-sigma, scale and output W×H fields are gone. Multi-segment continued segments, which skip the latent stage (tela#349), now render directly at the canvas size.
-- Mode labels: split (SelfLift-like) / refine (render fully, then refine) / upscale_only (upscale only, no resampling).
+- Mode labels: split (SelfLift-like) / upscale+refine (upscale, then refine with the same model) / upscale_only (upscale only, no resampling), each with a one-line explanation. 3D-Conv / LMS are labelled "latent upscale models" (they only upscale). The refine-steps hint now says plainly that tela derives the steps from stage-1 steps × denoise.
 
 ## 2026.12.16
 

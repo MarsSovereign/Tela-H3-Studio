@@ -1407,9 +1407,9 @@ def _build_latent_upscaler_cli_spec(
         base_tok = raw.replace("\\", "/")
         if caps.get("latent_upscaler") and not Path(raw).is_file():
             if want_lms:
-                miss_msg = "未检测到 H3 LMS v0.1 锐度潜空间二采模型，请在「模型管家」下载对应权重（`models/latent_upscale_models/`）。"
+                miss_msg = "未检测到 H3 LMS v0.1 锐度潜空间放大模型，请在「模型管家」下载对应权重（`models/latent_upscale_models/`）。"
             elif want_3dconv:
-                miss_msg = "未检测到 H3 3D-Conv v1 潜空间二采模型，请在「模型管家」下载对应权重（`models/latent_upscale_models/`）。"
+                miss_msg = "未检测到 H3 3D-Conv v1 潜空间放大模型，请在「模型管家」下载对应权重（`models/latent_upscale_models/`）。"
             else:
                 miss_msg = "未检测到 H3 3D-Conv Latent Upscaler 模型，请在「模型管家」下载对应权重（`models/latent_upscale_models/`）。"
             _add_conflict(
@@ -1469,8 +1469,8 @@ def _build_latent_upscaler_cli_spec(
             layer="L3",
             severity="error",
             hard=True,
-            message="split（类 SelfLift）内部依赖 --stop-after-step，tela 不允许和长视频分窗（--window-frames）同时用；请改用 refine（跑完再精修）或关闭分窗、单次直出。",
-            fix_label="切换 refine（跑完再精修）",
+            message="split（类 SelfLift）内部依赖 --stop-after-step，tela 不允许和长视频分窗（--window-frames）同时用；请改用 upscale+refine（放大后同模型精修）或关闭分窗、单次直出。",
+            fix_label="切换 upscale+refine",
             fix_patch={"latent_upscaler_mode": "refine"},
         )
     parts = [base_tok]

@@ -1,16 +1,26 @@
 # Tela Studio · Mars 分支版
 
-本仓库是 [panxxpan/Tela-H3-Studio](https://github.com/panxxpan/Tela-H3-Studio) **v0.5.1** 的二次开发版本，从 v0.5.1 起独立维护，不再合并上游的新版本（v0.5.2 及以后）。
+**开放好用的 tela WebUI，专为用家用硬件做内容的创作者打造。**
 
-- 底层引擎：[sfumato-ai/tela](https://github.com/sfumato-ai/tela)，本分支已自行适配到 **tela 0.5.22**。
-- 主要是自用。Studio 自带的「检查更新」已关掉，永远不会去拉上游版本，也不会覆盖本地代码。
+底层引擎是 [sfumato-ai/tela](https://github.com/sfumato-ai/tela)。本项目会一直跟着 tela 上游更新，持续加新功能、做优化；目前已适配 **tela 0.5.22**。
+
+本仓库基于 [panxxpan/Tela-H3-Studio](https://github.com/panxxpan/Tela-H3-Studio) **v0.5.1** 二次开发，从 v0.5.1 起独立维护，不再合并上游 Studio 的新版本（v0.5.2 及以后）。Studio 自带的「检查更新」已关掉，不会去拉上游版本，也不会覆盖本地代码。
+
+## 鸣谢
+
+感谢 **Shawll（[panxxpan](https://github.com/panxxpan)）** 开发了 Tela Studio。本分支的界面骨架、任务队列、模型扫描、参数面板等都来自他的工作，没有这个基础就没有这个分支。
+也感谢 [Sfumato AI](https://github.com/sfumato-ai) 开源 tela 引擎。
 
 ## 授权
 
+本着开源精神，**我们自己的二次开发没有任何限制**：新增的代码按 [Unlicense](./UNLICENSE-FORK.txt) 发布，放弃一切权利，任何人都可以随便取用、修改、再发布、商用，不用署名，也不用告诉我们。
+
+但上游 v0.5.1 的那部分代码，仍受上游许可证约束（Source-Available Community License v1.0，见 [LICENSE](./LICENSE)）：个人、非商业使用可以自由修改和分发；年营收或融资达到 100 万美元的机构，商用需要另找上游作者授权。这部分限制是上游定的，我们没有办法替上游放开。所以：
+
 | 部分 | 授权 |
 |---|---|
-| 我们新增的文件（见下表「新增文件」） | [Unlicense](./UNLICENSE-FORK.txt)：放弃一切权利，完全开源，随便取用、修改、商用，不用署名 |
-| 基于上游 v0.5.1 的其余代码 | 仍按上游的 Source-Available Community License v1.0（见 [LICENSE](./LICENSE)），个人、非商业使用可自由修改 |
+| 我们新增的文件（见下方「新增文件」） | Unlicense：无任何限制 |
+| 基于上游 v0.5.1 的其余代码 | 上游 LICENSE v1.0 |
 
 上游的许可证文件和版权声明原样保留。我们对上游文件的改动，在代码里都用 `Local` 注释标出来了（`# Local` / `// Local` / `<!-- Local -->`）。
 

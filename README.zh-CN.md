@@ -1,6 +1,6 @@
 # Tela Studio v0.5.1
 
-> **Mars 分支版**：本仓库基于上游 Tela Studio **v0.5.1** 二次开发并独立维护，已适配 tela 0.5.22。我们新增了哪些功能、做了哪些优化、新增代码的授权（Unlicense，随便用），见 [FORK.md](./FORK.md)。
+> **Mars 分支版：开放好用的 tela WebUI，专为用家用硬件做内容的创作者打造。** 项目会一直跟着 [tela](https://github.com/sfumato-ai/tela) 上游更新，持续加新功能、做优化（目前已适配 tela 0.5.22）。本仓库基于上游 Tela Studio **v0.5.1** 二次开发并独立维护，感谢原作者 Shawll（panxxpan）的工作。我们的二次开发没有任何限制（Unlicense），上游部分仍按上游许可证。新增功能、优化和授权细节见 [FORK.md](./FORK.md)。
 
 [![多语言支持 / Language Support: English · 简体中文 · 繁體中文](https://img.shields.io/badge/Language-EN%20%7C%20%E7%AE%80%E4%BD%93%20%7C%20%E7%B9%81%E9%AB%94-blue)](#多语言支持--language-support)
 [![Release: v0.5.1](https://img.shields.io/badge/Release-v0.5.1-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)

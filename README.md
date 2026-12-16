@@ -1,6 +1,6 @@
 # Tela Studio v0.5.1
 
-> **Mars fork**: independently maintained fork of upstream Tela Studio **v0.5.1**, adapted to tela 0.5.22. What we added, what we improved, and the license of our own code (Unlicense, use it freely) are in [FORK.md](./FORK.md) (Chinese).
+> **Mars fork: an open, easy-to-use tela WebUI for creators working on home hardware.** It follows [tela](https://github.com/sfumato-ai/tela) upstream closely and keeps adding features and optimizations (currently adapted to tela 0.5.22). Independently maintained fork of upstream Tela Studio **v0.5.1**; thanks to the original author Shawll (panxxpan). Our own additions are unrestricted (Unlicense); upstream-derived code stays under the upstream license. Details (in Chinese) in [FORK.md](./FORK.md).
 
 [![Language: English | 简体中文 | 繁體中文](https://img.shields.io/badge/Language-EN%20%7C%20%E7%AE%80%E4%BD%93%20%7C%20%E7%B9%81%E9%AB%94-blue)](#language-support--多语言支持)
 [![Release: v0.5.1](https://img.shields.io/badge/Release-v0.5.1-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)

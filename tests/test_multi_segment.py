@@ -351,6 +351,28 @@ class OutputTests(unittest.TestCase):
                 segments._emit_segments(req, base, [dict(s, run=False) for s in segs], results, "proj", out_root, deps,
                                         "ffprobe", lambda m: None, "p")
 
+    def test_custom_output_name_wins(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            out_root = tmp_p / "videos"
+            out_root.mkdir()
+            results, segs = [], []
+            for n in (1, 2):
+                b = tmp_p / f"seg{n}_body.mp4"
+                b.write_bytes(f"clip{n}".encode())
+                segs.append({"id": str(n), "run": True, "prompt": str(n)})
+                results.append({"id": str(n), "index": n - 1, "status": "rendered", "body": str(b)})
+            req = types.SimpleNamespace(model_dump=lambda: {})
+            deps = {"resolve_out_path": lambda root, raw, default, _e: root / ((raw + ".mp4") if raw else default),
+                    "write_meta": lambda *a: None, "outputs_url": lambda p: "/outputs/videos/" + p.name}
+            with patch.object(segments, "probe", return_value={"frames": 34, "width": 512, "height": 512}):
+                one = types.SimpleNamespace(checkpoint="ck", lora="none", seed=1, out_name="ep01.mp4")
+                segments._emit_segments(req, one, [segs[0], dict(segs[1], run=False)], results, "proj", out_root, deps,
+                                        "ffprobe", lambda m: None, "p")
+                two = types.SimpleNamespace(checkpoint="ck", lora="none", seed=1, out_name="ep02")
+                segments._emit_segments(req, two, segs, results, "proj", out_root, deps, "ffprobe", lambda m: None, "p")
+            self.assertEqual(sorted(p.name for p in out_root.iterdir()), ["ep01.mp4", "ep02_第1段.mp4", "ep02_第2段.mp4"])
+
 
 class AppHookTests(unittest.TestCase):
     def test_video_request_accepts_a_sequence_and_status_route_exists(self) -> None:

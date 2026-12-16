@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import shutil
 import time
 import subprocess
@@ -1126,9 +1127,12 @@ def _emit_segments(req: Any, base: Any, segs: list[dict[str, Any]], results: lis
     if not ran:
         raise RuntimeError("这一轮没有勾选「运行」的段。想把已有的段拼成整片，请用「工程 ▾ → 导出整片」。")
     outs: list[dict[str, Any]] = []
+    # the custom output name wins: one clip takes it as is, several get "_第N段" appended
+    custom = re.sub(r"\.mp4$", "", str(getattr(base, "out_name", "") or "").strip(), flags=re.I)
     for r in ran:
         no = r["index"] + 1
-        dst = deps["resolve_out_path"](out_root, "", f"{name}_第{no}段.mp4", ".mp4")
+        raw = (custom if len(ran) == 1 else f"{custom}_第{no}段") if custom else ""
+        dst = deps["resolve_out_path"](out_root, raw, f"{name}_第{no}段.mp4", ".mp4")
         shutil.copyfile(r["body"], dst)
         info = probe(ffprobe, dst)
         seg = segs[r["index"]]

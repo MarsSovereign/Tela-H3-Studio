@@ -5467,5 +5467,7 @@
   "可直接粘贴素材": "to paste media",
   "把鼠标移到要放素材的上传框上，再按": "Move the mouse over the upload box first, then press",
   "把鼠标移到要放素材的上传框上": "Move the mouse over the upload box first",
-  "再按": "then press"
+  "再按": "then press",
+  "先展开「公共参数」再粘贴": "Expand \"Shared settings\" first, then paste",
+  "首尾帧只能放图片": "First/last frames must be images"
 }

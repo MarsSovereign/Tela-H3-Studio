@@ -309,8 +309,8 @@
   function frameSlot(seg, which, label, disabledText) {
     const f = seg[which];
     if (disabledText) return `<div class="sq-slot dis"><div class="sq-slot-l">${label}</div><div class="sq-sub">${disabledText}</div></div>`;
-    if (f) return `<div class="sq-slot has"><img src="${H(f.url)}" onclick="previewBySrc('${H(f.url)}','${H(f.name || '')}')" title="点击放大" /><div class="sq-slot-l">${label}</div><button type="button" class="sq-x" onclick="SeqUI.frame('${seg.id}','${which}',null)">×</button></div>`;
-    return `<div class="sq-slot" onclick="SeqUI.frame('${seg.id}','${which}')"><div class="sq-slot-l">${label}</div><div class="sq-sub">点击上传</div></div>`;
+    if (f) return `<div class="sq-slot has" data-seg="${seg.id}" data-which="${which}"><img src="${H(f.url)}" onclick="previewBySrc('${H(f.url)}','${H(f.name || '')}')" title="点击放大" /><div class="sq-slot-l">${label}</div><button type="button" class="sq-x" onclick="SeqUI.frame('${seg.id}','${which}',null)">×</button></div>`;
+    return `<div class="sq-slot" data-seg="${seg.id}" data-which="${which}" onclick="SeqUI.frame('${seg.id}','${which}')"><div class="sq-slot-l">${label}</div><div class="sq-sub">点击上传</div></div>`;
   }
 
   const mmss = (t) => { t = Math.max(0, Math.round(t)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
@@ -862,6 +862,30 @@
       if (!files.length) return;
       try { s[which] = await uploadOne(files[0]); } catch (e) { toast(e.message); }
       save(); render();
+    },
+    /** Local: Ctrl+V over the 多段 panel. Frame slot → that frame; a card → its own assets; 公共参数 → public assets.
+     *  Returns false when the pointer is not over any of them (the generic upload-box paste then decides). */
+    pasteFiles(el, files) {
+      const slot = el?.closest?.('#pv-seq-box .sq-slot[data-seg]');
+      const card = el?.closest?.('#pv-seq-box .sq-card[data-id]');
+      const pub = el?.closest?.('#pv-seq-box .sq-pub');
+      if (!slot && !card && !pub) return false;
+      if (pub && !P.pub.open) { toast('先展开「公共参数」再粘贴'); return true; }
+      (async () => {
+        if (slot) {
+          const s = segById(slot.dataset.seg); if (!s) return;
+          const img = files.find(f => (f.type || '').startsWith('image/') || /\.(png|jpe?g|webp|bmp|gif|avif)$/i.test(f.name || ''));
+          if (!img) { toast('首尾帧只能放图片'); return; }
+          try { s[slot.dataset.which] = await uploadOne(img); } catch (e) { toast(e.message); }
+        } else if (card) {
+          const s = segById(card.dataset.id); if (!s) return;
+          await addAssets(s.assets, files);
+        } else {
+          await addAssets(P.pub.assets, files);
+        }
+        save(); render();
+      })();
+      return true;
     },
     async addPub() {
       const files = await pickFiles('image/*,video/*,.wav,.mp3,.m4a,.flac,.ogg', true);

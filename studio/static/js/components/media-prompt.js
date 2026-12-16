@@ -353,7 +353,9 @@ export function bindDropZones() {
 
   // Local: Ctrl+V pastes clipboard files/images into the upload box under the mouse pointer.
   let hoverHit = null;
+  let hoverEl = null;
   document.addEventListener('mouseover', (e) => {
+    hoverEl = e.target;
     hoverHit = findDropTarget(e.target);
     if (hoverHit && !hoverHit.drop.dataset.pasteTip) {
       hoverHit.drop.dataset.pasteTip = '1';
@@ -364,6 +366,10 @@ export function bindDropZones() {
     const files = Array.from(e.clipboardData?.files || []);
     if (!files.length) return;            // plain text paste: leave it to the input box
     const hit = hoverHit && document.contains(hoverHit.drop) ? hoverHit : null;
+    if (!hit && hoverEl && document.contains(hoverEl) && globalThis.SeqUI?.pasteFiles?.(hoverEl, files)) {
+      e.preventDefault();
+      return;
+    }
     if (!hit) {
       const ae = document.activeElement;
       if (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) return;

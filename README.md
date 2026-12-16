@@ -8,7 +8,7 @@ Generate AI video with audio, images, and upscales locally: no node graphs to wi
 [![Language](https://img.shields.io/badge/UI-EN%20|%20简体%20|%20繁體-blue)](#language-support--多语言支持)
 [![Stars](https://img.shields.io/github/stars/MarsSovereign/Tela-WebUI?style=social)](https://github.com/MarsSovereign/Tela-WebUI)
 
-**English** | [简体中文](./README.zh-CN.md) | [Fork features & license (Chinese)](./FORK.md) | [Changelog](./CHANGELOG.md)
+**English** | [简体中文](./README.zh-CN.md) | [Fork features & license](./FORK.en.md) | [Changelog](./CHANGELOG.md)
 
 ![Tela WebUI main interface: multi-segment long video](./docs/screenshots/tela-webui-main-en.png)
 
@@ -29,10 +29,12 @@ Every model tela currently supports works here:
 - **Multi-segment long videos**: chain any number of segments with locked picture and audio continuation across seams; prepend, bridge segments, multiple takes per segment, one-click full export.
 - **Live sampling preview**: a floating window shows every step while rendering, with a one-click cancel.
 - **Easy media input**: drag and drop, Ctrl+V paste, or drag a finished result straight into an upload box.
+- **Upscale with a before/after view**: RelayVSR / SeedVR2 results open side by side or under a drag curtain, videos playing in sync.
+- **Dialogue helper**: one click inserts an H3 dialogue line (`(S1) says: <d>…</d>`), alternating speakers, each speaker colour-marked in the prompt.
 - **Your settings, as typed**: no guard rails overriding you; recipes save every field, and the workspace survives a reload.
 - **Beginner / Pro modes**, English / Simplified / Traditional Chinese UI, light / dark theme, multi-GPU selection.
 
-> Independently maintained fork of [Tela Studio](https://github.com/panxxpan/Tela-H3-Studio) v0.5.1; thanks to the original author Shawll (panxxpan). Our own additions are unrestricted (Unlicense); upstream-derived code stays under the upstream license, see [FORK.md](./FORK.md). This repository contains only the interface layer; the `tela` engine and model weights are installed separately (see Installation). Unofficial project, not affiliated with Sfumato AI.
+> Independently maintained fork of [Tela Studio](https://github.com/panxxpan/Tela-H3-Studio) v0.5.1; thanks to the original author Shawll (panxxpan). Our own additions are unrestricted (Unlicense); upstream-derived code stays under the upstream license, see [FORK.en.md](./FORK.en.md). This repository contains only the interface layer; the `tela` engine and model weights are installed separately (see Installation). Unofficial project, not affiliated with Sfumato AI.
 
 ---
 

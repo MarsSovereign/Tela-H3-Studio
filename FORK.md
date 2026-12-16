@@ -1,5 +1,7 @@
 # Tela WebUI（基于 Tela Studio 的 Mars 分支版）
 
+[English](./FORK.en.md) | **简体中文**
+
 **开放好用的 tela WebUI，专为用家用硬件做内容的创作者打造。**
 
 底层引擎是 [sfumato-ai/tela](https://github.com/sfumato-ai/tela)。本项目会一直跟着 tela 上游更新，持续加新功能、做优化；目前已适配 **tela 0.5.22**。

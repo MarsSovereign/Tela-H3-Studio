@@ -195,7 +195,7 @@ class SettingsReq(MigratedModel):
     ram_budget_mode: str | None = None  # auto | custom
     ram_budget_custom_gb: float | None = None
     spill_dir: str | None = None
-    text_quant: str | None = None  # auto | int8 | int4 | w4a8 | nvfp4 | nvfp4a8
+    text_quant: str | None = None  # auto | int8 | int4 | w4a8 | w4a16 | nvfp4 | nvfp4a8  (Local: + w4a16)
     text_int4: bool | None = None
     gpu_limit: int | None = None  # 0=off | 10..100
     comfyui_fallback: bool | None = None

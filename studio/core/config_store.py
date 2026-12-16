@@ -292,7 +292,7 @@ def _normalize_extra_models_dirs(raw_dirs: Any, primary_models_dir: str = "") ->
 
 def _normalize_text_quant(raw: str) -> str:
     val = (raw or "auto").strip().lower()
-    return val if val in ("auto", "int8", "int4", "w4a8", "nvfp4", "nvfp4a8") else "auto"
+    return val if val in ("auto", "int8", "int4", "w4a8", "w4a16", "nvfp4", "nvfp4a8") else "auto"  # Local: + w4a16 (tela 0.5.22)
 
 
 def _normalize_gpu_limit(raw: Any) -> int:

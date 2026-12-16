@@ -1777,6 +1777,8 @@ def check_update_service(force: bool = False) -> dict[str, Any]:
     enrich_fn = app_attr("_enrich_update_check_response", _enrich_update_check_response)
 
     cfg = app_attr("load_config", load_config)()
+    # Local: independent fork of upstream v0.5.1 — never look for or offer upstream Studio releases
+    return enrich_fn(_lx.frozen_update_check(studio_ver, best_tela, rec_tela), cfg)
     mirror = str(cfg.get("update_mirror") or "")
     if not force:
         cached = load_cached_check(root_dir)

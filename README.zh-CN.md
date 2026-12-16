@@ -1,5 +1,7 @@
 # Tela Studio v0.5.1
 
+> **Mars 分支版**：本仓库基于上游 Tela Studio **v0.5.1** 二次开发并独立维护，已适配 tela 0.5.22。我们新增了哪些功能、做了哪些优化、新增代码的授权（Unlicense，随便用），见 [FORK.md](./FORK.md)。
+
 [![多语言支持 / Language Support: English · 简体中文 · 繁體中文](https://img.shields.io/badge/Language-EN%20%7C%20%E7%AE%80%E4%BD%93%20%7C%20%E7%B9%81%E9%AB%94-blue)](#多语言支持--language-support)
 [![Release: v0.5.1](https://img.shields.io/badge/Release-v0.5.1-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
 [![最佳兼容引擎: tela v0.5.21 / main](https://img.shields.io/badge/Best%20Engine-tela%20v0.5.21%20%2F%20main-10B981)](https://github.com/sfumato-ai/tela/releases)

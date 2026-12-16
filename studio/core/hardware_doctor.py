@@ -1067,6 +1067,8 @@ def _probe_tela_cli_capabilities() -> dict[str, bool]:
         "slg": "--slg" in help_txt,
         "refiner_residency": "--refiner-residency" in help_txt,
         "metadata": "--metadata" in help_txt,
+        "vae_video_dec_fp16": "int4|fp16" in help_txt,  # Local: tela 0.5.22
+        "text_w4a16": "w4a16" in help_txt,  # Local: tela 0.5.22
     }
     with caps_lock:
         caps_cache["sig"] = sig
@@ -1158,6 +1160,8 @@ def compute_tela_capabilities(ver: str, *, probe_cli: bool = False) -> dict[str,
         "guidance": bool(cli_caps.get("guidance") or ver_0521),
         "slg": bool(cli_caps.get("slg") or ver_0521),
         "refiner_residency": bool(cli_caps.get("refiner_residency") or ver_0521),
+        "vae_video_dec_fp16": bool(cli_caps.get("vae_video_dec_fp16") or ver_at_least(ver, (0, 5, 22))),  # Local
+        "text_w4a16": bool(cli_caps.get("text_w4a16") or ver_at_least(ver, (0, 5, 22))),  # Local
         "metadata": bool(cli_caps.get("metadata") or ver_0521),
         "unpruned_adaln": bool(ver_0521),
         "recommended_version": rec_ver,

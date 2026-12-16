@@ -208,6 +208,7 @@ _TEXT_QUANT_COMPAT_PRECISIONS: dict[str, tuple[str, ...]] = {
     "int4": ("w4a8",),
     "w4a8": ("w4a8",),
     "int8": ("int8",),
+    "w4a16": ("int8",),  # Local: tela 0.5.22 repacks the INT8 encoder to 4-bit on the CPU at load
     "bf16": ("bf16",),
 }
 
@@ -454,8 +455,13 @@ def select_quant_and_lora_flags(
     eff_te = (cli_text_encoder or (text_encoder if text_encoder and text_encoder.strip() not in ("", "auto") else "")).strip()
     if eff_te:
         flags += ["--text-encoder", eff_te]
+    vdq = (vae_dec_quant or "auto").strip().lower()
+    # Local: tela 0.5.22 native FP16 decode needs the FP16 video VAE as the decoder; older tela -> int8
+    dec_fp16 = vdq == "fp16" and bool((tela_caps or {}).get("vae_video_dec_fp16"))
     if cli_video_vae:
-        flags += ["--video-vae", cli_video_vae, "--video-vae-decode", cli_video_vae]
+        from studio import local_ext as _lx  # Local (lazy: avoids an import cycle)
+        dec_vae = _lx.fp16_video_vae_path(cli_video_vae) if dec_fp16 else cli_video_vae
+        flags += ["--video-vae", cli_video_vae, "--video-vae-decode", dec_vae]
     if cli_audio_vae:
         flags += ["--audio-vae", cli_audio_vae]
 
@@ -466,8 +472,9 @@ def select_quant_and_lora_flags(
     elif veq == "int8":
         flags += ["--quant", "vae-video-enc=int8"]
 
-    vdq = (vae_dec_quant or "auto").strip().lower()
-    if vdq == "int8:bf16":
+    if dec_fp16:
+        flags += ["--quant", "vae-video-dec=fp16"]
+    elif vdq == "int8:bf16":
         flags += ["--quant", "vae-video-dec=int8:bf16"]
     elif vdq == "int4" and 0 < gpu_cc < 90:
         flags += ["--quant", "vae-video-dec=int4"]
@@ -486,6 +493,8 @@ def select_quant_and_lora_flags(
     eff_tq = app_attr("_normalize_text_quant", _normalize_text_quant)(text_quant)
     if eff_tq == "auto" and text_int4:
         eff_tq = "int4"
+    if eff_tq == "w4a16" and not (tela_caps or {}).get("text_w4a16", True):
+        eff_tq = "int8"  # Local: tela < 0.5.22 has no w4a16
     if eff_tq != "auto":
         flags += ["--quant", f"text={eff_tq}"]
 

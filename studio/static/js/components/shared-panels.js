@@ -717,7 +717,8 @@ function _upstreamRefreshCompatibilitySelects() {
 
   // L0 + version gating for Attention quant, Video VAE decode, DnA --ref-cache, and samplers
   gateSelect(['pvAttnQuant', 'psAttnQuant'], 'auto', v => v === 'fp4' && ((cc > 0 && cc < 120) || caps.attn_fp4 === false));
-  gateSelect(['pvVaeDec', 'psVaeDec'], 'int8', v => (v === 'int4' && cc >= 90) || (v === 'int8:bf16' && caps.vae_bf16 === false));
+  gateSelect(['pvVaeDec', 'psVaeDec'], 'int8', v => (v === 'int4' && cc >= 90) || (v === 'int8:bf16' && caps.vae_bf16 === false)
+    || (v === 'fp16' && caps.vae_video_dec_fp16 === false));  // Local: fp16 needs tela 0.5.22
   gateSelect(['pvRefCache', 'psRefCache'], 'off', v => caps.ref_cache === false && v !== 'off');
   gateSelect(['pvSampler'], 'auto', v => (
     (v === 'res_multistep' && caps.res_multistep === false)

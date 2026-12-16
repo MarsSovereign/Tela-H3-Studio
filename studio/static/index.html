@@ -1012,6 +1012,7 @@
                   <option value="int8">int8 (默认无缝羽化)</option>
                   <option value="int8:bf16">int8:bf16 (BF16高画质)</option>
                   <option value="int4">int4 (仅30系省显存)</option>
+                  <option value="fp16">fp16 (原生无损 · 需 tela 0.5.22 + FP16 VAE)</option><!-- Local -->
                 </select>
               </div>
             </div>
@@ -2048,6 +2049,7 @@
                   <option value="int8" selected>int8 (32px羽化无接缝 · 默认)</option>
                   <option value="int8:bf16">int8:bf16 (BF16 注意力高保真)</option>
                   <option value="int4">int4 (仅30系省显存)</option>
+                  <option value="fp16">fp16 (原生无损 · 需 tela 0.5.22 + FP16 VAE)</option><!-- Local -->
                 </select>
               </div>
               <div>
@@ -3173,6 +3175,7 @@
               <option value="nvfp4a8">nvfp4a8 (RTX 50系 极速编码)</option>
               <option value="nvfp4">nvfp4 (50系 / 30·40系需 v0.5.11+)</option>
               <option value="int8">int8 (全精度 ConvRot)</option>
+              <option value="w4a16">w4a16 (用 INT8 编码器加载时压成 4 位 · 省显存 · tela 0.5.22)</option><!-- Local -->
             </select>
           </div>
           <div>

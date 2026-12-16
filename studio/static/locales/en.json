@@ -5448,5 +5448,8 @@
   "结尾接第": "ending joins segment",
   "段承接": "continues",
   "固定这组": "fixed set of",
-  "已套用": "Applied"
+  "已套用": "Applied",
+  "原生无损": "native lossless",
+  "编码器加载时压成": "encoder, packed to",
+  "位": "bits at load"
 }

@@ -26,7 +26,7 @@ import requests
 
 STUDIO_VERSION = "0.5.1"
 RECOMMENDED_TELA_VERSION = "0.5.1"
-BEST_TELA_VERSION = "0.5.21"
+BEST_TELA_VERSION = "0.5.22"  # Local: tela adapted by this fork
 os.environ.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
 
 from studio.i18n import message, request_language

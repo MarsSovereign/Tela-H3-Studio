@@ -517,7 +517,39 @@ def ideogram_magic_prompt(prompt: str, images: list[str], size: str) -> str:
     return json.dumps(caption, ensure_ascii=False, separators=(",", ":"))
 
 
+
+def frozen_update_check(current_version: str, best_tela: str, min_tela: str) -> dict:
+    """Local: this copy is an independent fork of upstream Studio v0.5.1, so the update check never
+    contacts upstream and always reports "up to date" (tela itself is still checked by the caller)."""
+    import datetime
+    return {
+        "ok": True, "status": "up_to_date", "update_available": False,
+        "checked_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "current_version": current_version, "latest_version": current_version,
+        "asset_name": "", "asset_url": "", "asset_size": 0, "expected_sha256": "", "sha256_source": "",
+        "has_verified_sha256": False, "api_direct_ok": False, "used_mirror": "",
+        "release_url": "", "published_at": "", "release_notes": "",
+        "min_tela_version": min_tela, "best_tela_version": best_tela, "releases_url": "", "error": "",
+        "independent_fork": True,
+    }
+
+
+_FP16_VIDEO_VAE = "minimax_h3_video_vae_fp16.safetensors"
+
+
+def fp16_video_vae_path(video_vae: str) -> str:
+    """Local: tela 0.5.22 `vae-video-dec=fp16` decodes with the FP16 video VAE. Use the copy next to the
+    encoder VAE Studio picked; otherwise the bare name, which tela looks up in its model folders."""
+    import os
+    folder = os.path.dirname(str(video_vae or ""))
+    cand = os.path.join(folder, _FP16_VIDEO_VAE) if folder else ""
+    if cand and os.path.isfile(cand):
+        return cand.replace("\\", "/")
+    return _FP16_VIDEO_VAE
+
 __all__ = [
+    "frozen_update_check",
+    "fp16_video_vae_path",
     "ideogram_magic_prompt",
     "is_ideogram_ckpt",
     "ideogram_scan",

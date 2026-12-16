@@ -937,18 +937,18 @@ export function enforceManualFoolproofing() {
 const _VS_HIGHLIGHT_IDS = [
   'pvCkpt', 'pvDitQuant', 'pvAttnQuant', 'pvLora', 'pvLoraMode', 'pvDwd', 'pvVaeDec', 'pvRefCache',
   'pvSampler', 'pvSteps', 'pvKnots', 'pvShift', 'pvCfg', 'pvStepCache', 'pvSpark', 'pvSparkReblockReuse', 'pvWarm', 'pvWinMode', 'pvExtra', 'pVidPrompt', 'pVidMp',
-  'pvControlnet', 'pvCtrlMediaBtn', 'pvLuSeg', 'pvLatentUpscaler', 'pvLuMode', 'pvLuS1', 'pvLuS2', 'pvLuSize', 'pvLuDenoise', 'pvDialFold', 'bVidLatentUpscaler',
+  'pvControlnet', 'pvCtrlMediaBtn', 'pvLuSeg', 'pvLatentUpscaler', 'pvLuMode', 'pvLuS2', 'pvLuRatio', 'pvLuDenoise', 'pvDialFold', 'bVidLatentUpscaler',
   'pvGuidance', 'pvSlg', 'pvRefinerRes', 'pvMetaMode', 'bvExtSoft', 'pvExtSoft', 'bVidAudio', 'pVidAudio',
   'psCkpt', 'psDitQuant', 'psAttnQuant', 'psLora', 'psRefTokens', 'psRefCache', 'psVaeDec', 'psPins', 'bSwapPins', 'psKeyframeUntil', 'psWinMode', 'psSparkReblockReuse', 'psExtra', 'pSwapMp',
-  'psControlnet', 'psCtrlMediaBtn', 'psLuSeg', 'psLatentUpscaler', 'psLuMode', 'psLuS1', 'psLuS2', 'psLuSize', 'psLuDenoise', 'psDialFold', 'bSwapLatentUpscaler',
+  'psControlnet', 'psCtrlMediaBtn', 'psLuSeg', 'psLatentUpscaler', 'psLuMode', 'psLuS2', 'psLuRatio', 'psLuDenoise', 'psDialFold', 'bSwapLatentUpscaler',
   'psGuidance', 'psSlg', 'psRefinerRes', 'psMetaMode',
   'piCkpt', 'piLora', 'piExtra', 'piDialFold', 'piGuidance', 'piSlg', 'piRefinerRes', 'piMetaMode'
 ];
 
 const _VS_EXACT_CONFLICT_FIELDS = {
-  latent_upscaler_invalid_steps: ['pvLuS1', 'pvLuS2', 'psLuS1', 'psLuS2'],
-  latent_upscaler_split_steps_mismatch: ['pvLuS1', 'pvLuS2', 'psLuS1', 'psLuS2'],
-  latent_upscaler_invalid_size: ['pvLuSize', 'psLuSize'],
+  latent_upscaler_invalid_steps: ['pvLuS2', 'psLuS2'],
+  latent_upscaler_split_steps_mismatch: ['pvLuS2', 'psLuS2'],
+  latent_upscaler_invalid_size: ['pvLuRatio', 'psLuRatio'],
   latent_upscaler_split_denoise_mutex: ['pvLuMode', 'psLuMode'],
   latent_upscaler_upscale_only_dwd_mutex: ['pvLuMode', 'psLuMode'],
 };

@@ -67,7 +67,7 @@ export const state = {
     upscalerDetail: 1.0, upscalerInterval: 15, upscalerColorFix: 'lab', upscalerTile: 0, lastUpscaler: 'relayvsr',
     latentUpscaler: 'off', lastLatentUpscaler: '3d_conv_v1', latentUpscalerMode: 'split',
     latentUpscalerS1: 0, latentUpscalerS2: 0, latentUpscalerSplitSigma: '',
-    latentUpscalerDenoise: 0.45, latentUpscalerScale: 2, latentUpscalerSize: '',
+    latentUpscalerDenoise: 0.45, latentUpscalerScale: 2, latentUpscalerSize: '', latentUpscalerRatio: 0.5,
     controlnet: 'off', controlMedia: '', controlName: '', controlStrength: 1.0, controlStart: 0.0, controlEnd: 1.0,
     dials: [],
     outName: '', batchCount: 1, batchSeedMode: 'random'
@@ -99,7 +99,7 @@ export const state = {
     upscalerDetail: 1.0, upscalerInterval: 15, upscalerColorFix: 'lab', upscalerTile: 0, lastUpscaler: 'relayvsr',
     latentUpscaler: 'off', lastLatentUpscaler: '3d_conv_v1', latentUpscalerMode: 'split',
     latentUpscalerS1: 0, latentUpscalerS2: 0, latentUpscalerSplitSigma: '',
-    latentUpscalerDenoise: 0.45, latentUpscalerScale: 2, latentUpscalerSize: '',
+    latentUpscalerDenoise: 0.45, latentUpscalerScale: 2, latentUpscalerSize: '', latentUpscalerRatio: 0.5,
     controlnet: 'off', controlMedia: '', controlName: '', controlStrength: 1.0, controlStart: 0.0, controlEnd: 1.0,
     dials: [],
     proCustomized: false,
@@ -357,6 +357,7 @@ export const DEPRECATED_UI_ALIASES = {
     latent_upscaler_denoise: 'latentUpscalerDenoise',
     latent_upscaler_scale: 'latentUpscalerScale',
     latent_upscaler_size: 'latentUpscalerSize',
+    latent_upscaler_ratio: 'latentUpscalerRatio',
     controlnet_strength: 'controlStrength',
     controlnet_start: 'controlStart',
     controlnet_end: 'controlEnd',
@@ -395,6 +396,7 @@ export const DEPRECATED_UI_ALIASES = {
     latent_upscaler_denoise: 'latentUpscalerDenoise',
     latent_upscaler_scale: 'latentUpscalerScale',
     latent_upscaler_size: 'latentUpscalerSize',
+    latent_upscaler_ratio: 'latentUpscalerRatio',
     controlnet_strength: 'controlStrength',
     controlnet_start: 'controlStart',
     controlnet_end: 'controlEnd',
@@ -597,6 +599,7 @@ export function captureWorkspacePrefs() {
       latentUpscalerDenoise: state.video.latentUpscalerDenoise ?? 0.45,
       latentUpscalerScale: state.video.latentUpscalerScale || 2,
       latentUpscalerSize: state.video.latentUpscalerSize || '',
+      latentUpscalerRatio: state.video.latentUpscalerRatio ?? 0.5,
       controlnet: state.video.controlnet || 'off',
       controlStrength: state.video.controlStrength ?? 1.0,
       controlStart: state.video.controlStart ?? 0.0,
@@ -644,6 +647,7 @@ export function captureWorkspacePrefs() {
       latentUpscalerDenoise: state.swap.latentUpscalerDenoise ?? 0.45,
       latentUpscalerScale: state.swap.latentUpscalerScale || 2,
       latentUpscalerSize: state.swap.latentUpscalerSize || '',
+      latentUpscalerRatio: state.swap.latentUpscalerRatio ?? 0.5,
       controlnet: state.swap.controlnet || 'off',
       controlStrength: state.swap.controlStrength ?? 1.0,
       controlStart: state.swap.controlStart ?? 0.0,
@@ -770,8 +774,7 @@ export function restoreWorkspacePrefs() {
       if (v.latentUpscaler) call('syncLatentUpscale', 'video', 'latentUpscaler', v.latentUpscaler);
       if (v.latentUpscalerMode) call('syncLatentUpscale', 'video', 'mode', v.latentUpscalerMode);
       if (v.latentUpscalerDenoise != null) call('syncLatentUpscale', 'video', 'denoise', v.latentUpscalerDenoise);
-      if (v.latentUpscalerScale) call('syncLatentUpscale', 'video', 'scaleSel', v.latentUpscalerSize ? 'custom' : v.latentUpscalerScale);
-      if (v.latentUpscalerSize) call('syncLatentUpscale', 'video', 'size', v.latentUpscalerSize);
+      if (v.latentUpscalerRatio != null) call('syncLatentUpscale', 'video', 'ratio', v.latentUpscalerRatio);
       if (v.upscaler) call('syncChainedUpscale', 'video', 'upscaler', v.upscaler);
       if (v.controlnet) call('syncControlField', 'video', 'controlnet', v.controlnet);
       if (v.extendFrames != null) call('syncExtendField', 'frames', v.extendFrames);

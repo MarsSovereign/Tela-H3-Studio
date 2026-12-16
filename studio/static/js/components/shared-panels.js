@@ -1053,21 +1053,28 @@ export function syncBatchUiFromState() {
 
 /* ================= LATENT & POST UPSCALER, CONTROLNET, DIALS, SPARK, WINDOW & OOM ================= */
 
+export function latentRatioOf(st) {
+  const r = Number(st?.latentUpscalerRatio);
+  return Number.isFinite(r) && r > 0 ? Math.min(0.95, Math.max(0.25, r)) : 0.5;
+}
+
 export function _calcPipelineSizeInfo(kind) {
   const st = state[kind] || {};
-  const baseSize = getActiveCanvasSize(kind);
+  let baseSize = getActiveCanvasSize(kind);
   const lu = String(st.latentUpscaler || 'off').trim();
   const luLow = lu.toLowerCase();
   const luEnabled = (kind === 'video' || kind === 'swap') && !!lu && luLow !== 'off' && luLow !== 'none';
-  const luSz = String(st.latentUpscalerSize || '').trim();
-  const luScale = luEnabled ? (Number(st.latentUpscalerScale) || 2) : 1;
-  let stage2Size = baseSize;
+  // Local: SelfLift style — the canvas is the OUTPUT size; stage 1 renders at canvas × ratio (each side rounded to 32)
+  const canvasSize = baseSize;
+  const luRatio = latentRatioOf(st);
+  let stage2Size = canvasSize;
+  let luScale = 1;
   if (luEnabled) {
-    if (/^\d+x\d+$/i.test(luSz)) {
-      stage2Size = luSz.toLowerCase();
-    } else {
-      const m = String(baseSize).match(/^(\d+)x(\d+)$/i);
-      if (m) stage2Size = `${Math.round(Number(m[1]) * luScale)}x${Math.round(Number(m[2]) * luScale)}`;
+    const m = String(canvasSize).match(/^(\d+)x(\d+)$/i);
+    if (m) {
+      const r32 = v => Math.max(128, Math.round(v * luRatio / 32) * 32);
+      baseSize = `${r32(Number(m[1]))}x${r32(Number(m[2]))}`;
+      luScale = Math.round((1 / luRatio) * 100) / 100;
     }
   }
   const luLabel = luLow.includes('lms') ? 'LMS v0.1' : (luLow === '3d_conv_v1' || luLow.includes('3d_conv') ? '3D-Conv v1' : '潜空间二采');
@@ -1150,7 +1157,7 @@ export function _refreshChainedUpscaleUi(kind) {
       }
     }
     document.getElementById(cfgMap.luBody)?.classList?.toggle('hidden', !pipe.luEnabled);
-    const luTxt = pipe.luEnabled ? `${pipe.luLabel} ${pipe.luScale}× → ${pipe.stage2Size}` : `直出 ${pipe.baseSize}`;
+    const luTxt = pipe.luEnabled ? `${pipe.luLabel} 小图 ${pipe.baseSize} → ${pipe.stage2Size}` : `直出 ${pipe.baseSize}`;
     [cfgMap.bLuRes, cfgMap.luBadge].forEach(id => {
       if (!id) return;
       const el = document.getElementById(id);
@@ -1270,26 +1277,39 @@ export function syncLatentUpscale(kind, field, val) {
     st.latentUpscalerSplitSigma = String(val || '').trim();
   } else if (field === 'denoise') {
     st.latentUpscalerDenoise = Math.max(0.05, Math.min(1.0, numOr(val, 0.45)));
-  } else if (field === 'scaleSel') {
-    if (val === 'custom') {
-      if (!st.latentUpscalerSize) st.latentUpscalerSize = getActiveCanvasSize(kind) || '1920x1088';
-      const szEl = document.getElementById(px + 'LuSize');
-      if (szEl) szEl.value = st.latentUpscalerSize;
-    } else {
-      st.latentUpscalerSize = '';
-      st.latentUpscalerScale = Number(val) || 2;
-    }
-  } else if (field === 'size') {
-    st.latentUpscalerSize = String(val || '').trim();
+  } else if (field === 'ratio') {
+    const r = Number(val);
+    if (String(val ?? '').trim() !== '' && Number.isFinite(r)) st.latentUpscalerRatio = Math.min(0.95, Math.max(0.25, r));
+    const rEl = document.getElementById(px + 'LuRatio');
+    if (rEl && document.activeElement !== rEl) rEl.value = String(latentRatioOf(st));
   }
   const lm = st.latentUpscalerMode || 'split';
   document.getElementById(px + 'LuSplitRow')?.classList?.toggle('hidden', lm !== 'split');
   document.getElementById(px + 'LuRefineRow')?.classList?.toggle('hidden', lm !== 'refine');
-  const scaleSelEl = document.getElementById(px + 'LuScaleSel');
-  document.getElementById(px + 'LuSizeRow')?.classList?.toggle('hidden', scaleSelEl?.value !== 'custom' && !st.latentUpscalerSize);
   _refreshRefineStepsHint(kind);
+  _refreshSplitHint(kind);
   _refreshChainedUpscaleUi(kind);
   invokeAction('schedulePreview');
+}
+
+// Local: "小图 WxH 跑前 N 步 → 画布 WxH 跑后 M 步" under the split mode's hires-steps box
+export function _refreshSplitHint(kind, luMeta = null) {
+  if (kind !== 'video' && kind !== 'swap') return;
+  const st = state[kind] || {};
+  const px = kind === 'video' ? 'pv' : 'ps';
+  const el = document.getElementById(px + 'LuSplitHint');
+  if (!el) return;
+  const pipe = _calcPipelineSizeInfo(kind);
+  let s1 = Number(luMeta?.s1) || 0;
+  let s2 = Number(luMeta?.s2) || 0;
+  if (!(s1 > 0 && s2 > 0)) {
+    const total = Number(document.getElementById(px + 'Steps')?.value || 0);
+    const hires = Number(st.latentUpscalerS2) || 0;
+    if (total > 1 && hires > 0 && hires < total) { s1 = total - hires; s2 = hires; }
+  }
+  el.textContent = (s1 > 0 && s2 > 0)
+    ? `小图 ${pipe.baseSize} 跑前 ${s1} 步 → 画布 ${pipe.stage2Size} 跑后 ${s2} 步`
+    : `小图 ${pipe.baseSize} → 画布 ${pipe.stage2Size}（步数自动分配）`;
 }
 
 export function _refreshRefineStepsHint(kind, luMeta = null) {
@@ -1566,6 +1586,7 @@ registerActions({
   setLatentUpscaleEnabled,
   setChainedUpscaleMode,
   syncLatentUpscale,
+  _refreshSplitHint,
   _refreshRefineStepsHint,
   syncControlField,
   clearControlMedia,

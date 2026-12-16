@@ -516,12 +516,7 @@ def _final_size(req: Any, resolve_video_size: Callable[..., str]) -> str:
     lsize = str(getattr(req, "latent_upscaler_size", "") or "").strip()
     if lsize and "x" in lsize:
         return lsize
-    try:
-        w, h = (int(x) for x in base.lower().split("x"))
-        sc = float(getattr(req, "latent_upscaler_scale", 2.0) or 2.0)
-        return f"{int(round(w * sc / 32)) * 32}x{int(round(h * sc / 32)) * 32}"
-    except ValueError:
-        return base
+    return base  # SelfLift style: the canvas already is the output size
 
 
 class _Progress:

@@ -55,6 +55,7 @@ Upstream license files and copyright notices are kept as they are. Every change 
 
 ### Sampling and LoRAs
 - **Pika 6-step scheduler**: lcm, CFG 1 and the official sigmas in one click.
+- **Latent two-stage upscale, ComfyUI SelfLift style**: the canvas resolution is the final output. You set only the "small-image ratio" (small = canvas × ratio) and, in split mode, the "hires steps" (the last steps of the total run on the large image), instead of separate stage-1/stage-2 steps, a scale and an output size. The modes are labelled split (SelfLift-like) / refine (render fully, then refine) / upscale_only (upscale only, no resampling); the old "different model / same model" labels were wrong, since no mode swaps the base model.
 - **Any number of stacked LoRAs, in Beginner mode too**.
 - **Searchable LoRA dropdowns**: a search box inside the open list, multi-keyword; the list is wide enough to show full file names.
 - **More N-step distilled LoRAs recognised**: turbo, DMAD, TaoMate, FastH3 VSA and similar LoRAs whose file name carries a step count ("4step", "3Step", "4-steps") get that step count automatically, with the euler sampler and CFG 1 (`lightx2v_turbo_4step` used to be forced to 8 steps). Training-step tags such as `step600` are not mistaken for sampling steps.

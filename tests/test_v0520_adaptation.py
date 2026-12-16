@@ -635,7 +635,7 @@ class UpscalerShotsAndLatentUpscalerTests(unittest.TestCase):
             req = studio_app.VideoGenReq(
                 prompt="A tranquil courtyard under falling snow",
                 aspect="16:9",
-                mp="0.5",
+                mp="1.5",  # Local: canvas is now the latent stage OUTPUT (SelfLift style), so the ×4 chain needs a bigger canvas to pass 4K
                 latent_upscaler="3d_conv_v1",
                 latent_upscaler_mode="split",
                 latent_upscaler_scale=2.0,
@@ -652,7 +652,7 @@ class UpscalerShotsAndLatentUpscalerTests(unittest.TestCase):
             self.assertEqual(post_cmd[post_cmd.index("-i") + 1], plan["stage2_tmp_path"])
             self.assertIn("relayvsr_x4", post_cmd[post_cmd.index("--upscaler") + 1])
 
-            base_sz = studio_app.resolve_video_size("16:9", "0.5", "")
+            base_sz = studio_app.resolve_video_size("16:9", "1.5", "")
             expected_sizes = studio_app._compute_pipeline_stage_sizes(
                 base_sz,
                 latent_upscaler_spec=plan["effective"]["latent_upscaler"],

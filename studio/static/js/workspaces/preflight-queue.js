@@ -17,11 +17,11 @@ import {
   openModal, closeModal, renderMcpSettings, syncUpdateMetaFromStatus,
 } from '../modals/system-modals.js';
 import {
-  _refreshRefineStepsHint, _serializeDials, _serializeExtraLoras, clearControlMedia,
+  _refreshRefineStepsHint, _refreshSplitHint, _serializeDials, _serializeExtraLoras, clearControlMedia,
   expandStep, inferVideoTargetRoleJs, populateModelSelectors, refreshCompatibilitySelects,
   refreshOom, renderDialList, renderExtraLoras, renderTopHardware, setMode, setTask,
   syncChainedUpscale, syncControlField, syncLatentUpscale, syncSparkReblockReuse,
-  updateImgEngineBadge, updateStepSummaries,
+  updateImgEngineBadge, updateStepSummaries, latentRatioOf,
 } from '../components/shared-panels.js';
 import {
   _formatRefWithModifiers, _normalizeRefmodItems, loadPromptBank,
@@ -458,12 +458,12 @@ function _pqSharedLatentUpscaleFields(st) {
   return {
     latent_upscaler: st.latentUpscaler || 'off',
     latent_upscaler_mode: st.latentUpscalerMode || 'split',
-    latent_upscaler_s1: st.latentUpscalerS1 > 0 ? Math.round(numOr(st.latentUpscalerS1, 0)) : 0,
+    // Local: SelfLift style — only hires steps (S2) and the small-image ratio; S1 = total − S2, output = canvas
+    latent_upscaler_s1: 0,
     latent_upscaler_s2: st.latentUpscalerS2 > 0 ? Math.round(numOr(st.latentUpscalerS2, 0)) : 0,
-    latent_upscaler_split_sigma: st.latentUpscalerSplitSigma !== '' && st.latentUpscalerSplitSigma != null ? Number(st.latentUpscalerSplitSigma) : null,
+    latent_upscaler_split_sigma: null,
     latent_upscaler_denoise: numOr(st.latentUpscalerDenoise, 0.45),
-    latent_upscaler_scale: Number(st.latentUpscalerScale) || 2,
-    latent_upscaler_size: st.latentUpscalerSize || '',
+    latent_upscaler_ratio: latentRatioOf(st),
   };
 }
 
@@ -894,12 +894,9 @@ function _pqPatchChainedUpscaler(kind, patch, withInterval = true) {
 function _pqPatchLatentUpscaler(kind, px, patch) {
   if (patch.latent_upscaler != null) syncLatentUpscale(kind, 'latentUpscaler', patch.latent_upscaler);
   if (patch.latent_upscaler_mode != null) { _pqSetVal(px + 'LuMode', patch.latent_upscaler_mode); syncLatentUpscale(kind, 'mode', patch.latent_upscaler_mode); }
-  if (patch.latent_upscaler_s1 != null) { _pqSetVal(px + 'LuS1', patch.latent_upscaler_s1 || ''); syncLatentUpscale(kind, 's1', patch.latent_upscaler_s1); }
   if (patch.latent_upscaler_s2 != null) { _pqSetVal(px + 'LuS2', patch.latent_upscaler_s2 || ''); syncLatentUpscale(kind, 's2', patch.latent_upscaler_s2); }
-  if ('latent_upscaler_split_sigma' in patch) { _pqSetVal(px + 'LuSplitSigma', patch.latent_upscaler_split_sigma ?? ''); syncLatentUpscale(kind, 'splitSigma', patch.latent_upscaler_split_sigma ?? ''); }
   if (patch.latent_upscaler_denoise != null) { _pqSetVal(px + 'LuDenoise', patch.latent_upscaler_denoise); syncLatentUpscale(kind, 'denoise', patch.latent_upscaler_denoise); }
-  if (patch.latent_upscaler_size != null) { _pqSetVal(px + 'LuSize', patch.latent_upscaler_size); syncLatentUpscale(kind, 'size', patch.latent_upscaler_size); }
-  if (patch.latent_upscaler_scale != null) { _pqSetVal(px + 'LuScaleSel', String(patch.latent_upscaler_scale)); syncLatentUpscale(kind, 'scaleSel', patch.latent_upscaler_scale); }
+  if (patch.latent_upscaler_ratio != null) { _pqSetVal(px + 'LuRatio', patch.latent_upscaler_ratio); syncLatentUpscale(kind, 'ratio', patch.latent_upscaler_ratio); }
 }
 
 function _pqPatchV0521Fields(px, patch) {
@@ -1100,6 +1097,7 @@ export function renderConflictsAndVram(plan) {
   }
   if (task === 'video' || task === 'swap') {
     _refreshRefineStepsHint(task, plan.latent_upscaler_meta || null);
+    _refreshSplitHint(task, plan.latent_upscaler_meta || null);  // Local
   }
 
   // Render L0-L6 conflicts in BOTH Beginner & Pro boxes

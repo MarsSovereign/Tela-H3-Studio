@@ -1469,8 +1469,8 @@ def _build_latent_upscaler_cli_spec(
             layer="L3",
             severity="error",
             hard=True,
-            message="split（换模型二采）内部依赖 --stop-after-step，底层禁止与长视频分窗滑窗（--window-frames）同时使用；请改用 refine（同模型二采）或关闭分窗单次直出。",
-            fix_label="切换 refine（同模型二采）",
+            message="split（类 SelfLift）内部依赖 --stop-after-step，tela 不允许和长视频分窗（--window-frames）同时用；请改用 refine（跑完再精修）或关闭分窗、单次直出。",
+            fix_label="切换 refine（跑完再精修）",
             fix_patch={"latent_upscaler_mode": "refine"},
         )
     parts = [base_tok]

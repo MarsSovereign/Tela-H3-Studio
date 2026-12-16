@@ -50,6 +50,8 @@ class LatentUpscalerMixin(MigratedModel):
     latent_upscaler_denoise: float = 0.45
     latent_upscaler_scale: float = 2.0
     latent_upscaler_size: str = ""
+    # Local: canvas = output size; stage 1 renders at canvas × ratio (ComfyUI SelfLift-style). Replaces scale/size.
+    latent_upscaler_ratio: float = 0.5
 
 
 class ControlNetMixin(MigratedModel):

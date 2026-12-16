@@ -676,6 +676,26 @@ def upscale_source_url(kind, params, output_dir) -> str:
     return "/outputs/" + rel if rel and rel != "." else ""
 
 
+def latent_split_sizes(req, target_size: str) -> tuple[str, str]:
+    """Latent two-stage upscale, ComfyUI SelfLift style: the canvas is the OUTPUT size and stage 1 renders at
+    canvas × ratio (each side rounded to 32, at least 128). Returns (stage-1 size, output size); with the latent
+    upscaler off it returns (target_size, "")."""
+    lu = str(getattr(req, "latent_upscaler", "off") or "off").strip().lower()
+    m = re.fullmatch(r"(\d+)x(\d+)", str(target_size or "").strip().lower())
+    # an explicit latent_upscaler_size (API callers, old payloads) keeps the old meaning: canvas = stage 1
+    if lu in ("", "off", "none") or not m or str(getattr(req, "latent_upscaler_size", "") or "").strip():
+        return target_size, ""
+    try:
+        r = float(getattr(req, "latent_upscaler_ratio", 0.5) or 0.5)
+    except (TypeError, ValueError):
+        r = 0.5
+    r = min(0.95, max(0.25, r))
+    w, h = int(m.group(1)), int(m.group(2))
+    bw = max(128, int(w * r / 32.0 + 0.5) * 32)  # half-up, same as the UI (Python round() is half-even)
+    bh = max(128, int(h * r / 32.0 + 0.5) * 32)
+    return f"{bw}x{bh}", f"{w}x{h}"
+
+
 def is_upscale_only(cmd: list[str]) -> bool:
     """A standalone/second-stage upscale run (tela render -i X --upscaler ..., no prompt): nothing worth previewing."""
     return "--upscaler" in cmd and "--prompt" not in cmd
@@ -698,6 +718,7 @@ def with_preview_scale(cmd: list[str]) -> list[str]:
 
 __all__ = [
     "is_upscale_only",
+    "latent_split_sizes",
     "upscale_source_url",
     "preview_value",
     "frozen_update_check",

@@ -575,7 +575,7 @@ test('v0.4.7 upscale workspace, res_2s, RAM budget UI, object-fit:contain refs, 
   assert.equal(vm.runInContext('state.video.latentUpscaler',f.context),'lms_v01');
   assert.ok(forms.get('pvLuBindHint')?.innerHTML.includes('h3_upscaler_lms_v0.1_fp32.safetensors'));
   assert.equal(forms.get('pvLatentUpscaler')?.classList.contains('field-err'),true);
-  assert.equal(forms.get('pvLuS1')?.classList.contains('field-err'),false);
+  assert.equal(forms.get('pvLuRatio')?.classList.contains('field-err'),false);
   assert.equal(forms.get('pvLuS2')?.classList.contains('field-err'),false);
 });
 

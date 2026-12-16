@@ -93,13 +93,11 @@ function _sgApplyLatentUpscaleParams(kind, px, p) {
   syncLatentUpscale(kind, 'latentUpscaler', p.latent_upscaler || 'off');
   _sgSetIfOpt(px + 'LuMode', p.latent_upscaler_mode || 'split', 'split');
   syncLatentUpscale(kind, 'mode', p.latent_upscaler_mode || 'split');
-  const s1El = document.getElementById(px + 'LuS1');
-  if (s1El) s1El.value = (p.latent_upscaler_s1 && Number(p.latent_upscaler_s1) > 0) ? p.latent_upscaler_s1 : '';
-  syncLatentUpscale(kind, 's1', p.latent_upscaler_s1 || 0);
   const s2El = document.getElementById(px + 'LuS2');
   if (s2El) s2El.value = (p.latent_upscaler_s2 && Number(p.latent_upscaler_s2) > 0) ? p.latent_upscaler_s2 : '';
   syncLatentUpscale(kind, 's2', p.latent_upscaler_s2 || 0);
   syncLatentUpscale(kind, 'denoise', p.latent_upscaler_denoise ?? 0.45);
+  if (p.latent_upscaler_ratio != null) syncLatentUpscale(kind, 'ratio', p.latent_upscaler_ratio);  // Local
 }
 
 function _sgApplyV0521Fields(px, p) {

@@ -408,6 +408,12 @@ def compile_video_plan(
             tw, th = align32(ew), align32(eh)
             target_size = f"{tw}x{th}"
 
+    # Local: with the latent upscaler on, the canvas is the OUTPUT size and stage 1 runs at canvas × ratio
+    _lu_out_vid = ""
+    if not is_dub and not is_extend:
+        target_size, _lu_out_vid = _lx.latent_split_sizes(req, target_size)
+        tw, th = [int(x) for x in target_size.split("x")]
+
     ver_at_least = app_attr("tela_version_at_least", tela_version_at_least)
     mv_win_supported = ver_at_least(tela_ver, (0, 5, 5))
     max_aud_refs = 16 if mv_win_supported else 1
@@ -1462,7 +1468,7 @@ def compile_video_plan(
             split_sigma=getattr(req, "latent_upscaler_split_sigma", None),
             denoise=float(getattr(req, "latent_upscaler_denoise", 0.45) if getattr(req, "latent_upscaler_denoise", None) is not None else 0.45),
             scale=float(getattr(req, "latent_upscaler_scale", 2.0) or 2.0),
-            size=str(getattr(req, "latent_upscaler_size", "") or ""),
+            size=_lu_out_vid or str(getattr(req, "latent_upscaler_size", "") or ""),  # Local: output = canvas
             scan=scan_vid,
             doc=doc,
             conflicts=conflicts,
@@ -1664,6 +1670,8 @@ def compile_swap_plan(
             asp = req.aspect if req.aspect and asp_raw != "auto" else "9:16"
             default_mp = "0.57" if is_remake else "0.98"
             target_size = resolve_video_size(asp, req.mp or default_mp, "")
+    # Local: with the latent upscaler on, the canvas is the OUTPUT size and stage 1 runs at canvas × ratio
+    target_size, _lu_out_sw = _lx.latent_split_sizes(req, target_size)
     tw, th = [int(x) for x in target_size.split("x")]
     if clip_dur <= 0:
         clip_dur = 5.0 if req.duration_mode == "preview_5s" else 15.0
@@ -2344,7 +2352,7 @@ def compile_swap_plan(
         split_sigma=getattr(req, "latent_upscaler_split_sigma", None),
         denoise=float(getattr(req, "latent_upscaler_denoise", 0.45) if getattr(req, "latent_upscaler_denoise", None) is not None else 0.45),
         scale=float(getattr(req, "latent_upscaler_scale", 2.0) or 2.0),
-        size=str(getattr(req, "latent_upscaler_size", "") or ""),
+        size=_lu_out_sw or str(getattr(req, "latent_upscaler_size", "") or ""),  # Local: output = canvas
         scan=scan_rm,
         doc=doc,
         conflicts=conflicts,

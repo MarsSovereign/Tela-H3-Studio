@@ -10,7 +10,7 @@ Generate AI video with audio, images, and upscales locally: no node graphs to wi
 
 **English** | [简体中文](./README.zh-CN.md) | [Fork features & license (Chinese)](./FORK.md) | [Changelog](./CHANGELOG.md)
 
-![Tela WebUI main interface](./docs/screenshots/tela-studio-main.png)
+![Tela WebUI main interface: multi-segment long video (UI also available in English)](./docs/screenshots/tela-webui-main.png)
 
 ## Supported Models
 

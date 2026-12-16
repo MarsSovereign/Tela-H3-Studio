@@ -10,7 +10,7 @@
 
 [English](./README.md) | **简体中文** | [本分支新增功能与授权](./FORK.md) | [完整更新日志](./CHANGELOG.zh-CN.md)
 
-![Tela WebUI 主界面](./docs/screenshots/tela-studio-main.png)
+![Tela WebUI 主界面：多段长视频](./docs/screenshots/tela-webui-main.png)
 
 ## 支持的模型
 

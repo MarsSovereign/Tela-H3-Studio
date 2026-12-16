@@ -60,6 +60,13 @@
 - **视频 VAE 解码 fp16**：原生无损解码。需要 tela 0.5.22 和 `minimax_h3_video_vae_fp16.safetensors`；tela 版本不够时会自动退回 int8。
 - **文本编码 w4a16**：用现有的 INT8 编码器，加载时压成 4 位，省显存，不用另外下载 W4A8 文件。
 
+### 采样实时预览（参考 ComfyUI KJNodes 的 Model Preview Override）
+- 出片时右下角弹出一个浮窗，实时显示采样画面（tela 的 TAEH3 预览），能拖动、能调宽度，比例跟着当前任务走（横屏、竖屏各记各的宽度）。
+- 每一步留一张缩略图，点了可以回看之前的步骤；下面显示显存和每步耗时。
+- 浮窗底部有「取消当前任务」按钮（点两次确认），发现跑偏了可以直接停。
+- 有了浮窗，执行任务时日志框默认收起；出错时会自动展开，手动取消不会。
+- 预览解码器用官方的 `taeh3_decoder_int8.safetensors`，放在 tela 的 `models/vae_approx/`（ComfyUI 里 kijai 的 2D 版 taeh3 tela 不认）。
+
 ### 其他
 - **Claude Code 当写词 LLM**：不需要 API Key。
 - **防呆和运行前检查全部关掉**：所有冲突只作提示，不拦截，参数完全按你填的来。

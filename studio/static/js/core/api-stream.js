@@ -355,7 +355,9 @@ export function renderDownloadSummary(st) {
 
 export function startTaskWatch(resume = false) {
   bindTermScrollListener();
-  store.userCollapsedLog = false;
+  // Local: the live preview window shows progress, so the log starts collapsed (still opens on errors)
+  store.userCollapsedLog = true;
+  document.getElementById('logPanel')?.classList.add('hidden');
   resetTermLines();
   renderTelaHud([]);
   renderTelaHudStatus('');
@@ -378,7 +380,9 @@ export function startTaskWatch(resume = false) {
         renderTelaHud([]);
         renderTelaHudStatus('');
         showRunningTask({ title: msg.title || '任务执行中', progress_text: '正在启动...' });
+        globalThis.marsPreviewReset?.();  // Local: live preview window
       }
+      if (msg.preview_frame) globalThis.marsPreviewFrame?.(msg);  // Local
       if (msg.clear_hud) { renderTelaHud([]); renderTelaHudStatus(''); }
       if (msg.hud_lines) { renderTelaHud(msg.hud_lines); }
       if (Object.prototype.hasOwnProperty.call(msg, 'hud_status')) { renderTelaHudStatus(msg.hud_status); }
@@ -415,6 +419,7 @@ export function startTaskWatch(resume = false) {
         if (document.getElementById('modelsModal')?.classList.contains('open')) globalThis.renderModelManager?.();
       }
       if (!st.running) {
+        globalThis.marsPreviewIdle?.();  // Local: cancel button off between tasks
         const hasActive = !!(st.queue && st.queue.active);
         const moreQueued = !!(st.queue && !st.queue.paused && (hasActive || st.queue.pending_count > 0));
         if (moreQueued) return;
@@ -478,10 +483,12 @@ export function startTaskWatch(resume = false) {
           store.pendingSingleShotIdx = -1;
           document.getElementById('taskTitle').textContent = '❌ ' + st.last_error;
           document.getElementById('taskProg').textContent = downloadText || (st.elapsed_text ? `总耗时 ${st.elapsed_text} · 已中止` : '');
-          document.getElementById('logPanel').classList.remove('hidden');
-          store.userCollapsedLog = false;
-          syncToggleLogBtn();
-          scrollTermToBottom(true);
+          if (!/手动取消/.test(st.last_error)) {  // Local: a manual cancel is not an error, keep the log collapsed
+            document.getElementById('logPanel').classList.remove('hidden');
+            store.userCollapsedLog = false;
+            syncToggleLogBtn();
+            scrollTermToBottom(true);
+          }
           toast(st.last_error);
         } else {
           document.getElementById('taskTitle').textContent = '✅ 任务完成：' + st.title;

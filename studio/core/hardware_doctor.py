@@ -1069,6 +1069,7 @@ def _probe_tela_cli_capabilities() -> dict[str, bool]:
         "metadata": "--metadata" in help_txt,
         "vae_video_dec_fp16": "int4|fp16" in help_txt,  # Local: tela 0.5.22
         "text_w4a16": "w4a16" in help_txt,  # Local: tela 0.5.22
+        "preview_scale": "--preview-scale" in help_txt,  # Local: live preview window
     }
     with caps_lock:
         caps_cache["sig"] = sig

@@ -5451,5 +5451,14 @@
   "已套用": "Applied",
   "原生无损": "native lossless",
   "编码器加载时压成": "encoder, packed to",
-  "位": "bits at load"
+  "位": "bits at load",
+  "采样预览": "Sampling preview",
+  "关闭（下个任务开始时会再弹出）": "Close (opens again when the next task starts)",
+  "等待采样开始…": "Waiting for sampling…",
+  "正在看旧步骤 · 点这里回到实时": "Viewing an earlier step · click to go live",
+  "取消当前任务": "Cancel current task",
+  "再点一次确认取消": "Click again to confirm",
+  "正在停止…": "Stopping…",
+  "任务已结束": "Task finished",
+  "手动取消": "manually cancelled"
 }

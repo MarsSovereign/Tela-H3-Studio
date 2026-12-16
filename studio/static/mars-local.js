@@ -588,9 +588,191 @@ function marsOnBoot() {
   setInterval(() => { if (document.visibilityState === 'visible') saveWorkspaceNow(); }, 5000);
 }
 
+// ---------------------------------------------------------------------------
+// Live sampling preview floating window (idea from KJNodes "Model Preview Override").
+// The backend turns tela's half-block HUD picture into a small JPEG per update
+// ({preview_frame, preview_info}); this window shows it live, keeps the latest frame of
+// every step so earlier steps can be looked at again, and can cancel the running task.
+const _pv = { el: null, closed: false, steps: [], live: true, viewStep: 0, total: 0, armTimer: 0, running: false };
+const _PV_BOX_KEY = 'mars.pv.box';
+const _pvT = s => (globalThis.I18n?.text ? I18n.text(s) : s);
+
+function _pvBuild() {
+  if (_pv.el) return _pv.el;
+  const el = document.createElement('div');
+  el.id = 'marsPv';
+  el.className = 'mars-pv hidden';
+  el.innerHTML = `
+    <div class="mars-pv-head">
+      <span class="mars-pv-title">${_pvT('采样预览')}</span>
+      <span class="mars-pv-step"></span>
+      <button type="button" class="mars-pv-x" title="${_pvT('关闭（下个任务开始时会再弹出）')}">✕</button>
+    </div>
+    <div class="mars-pv-stage">
+      <img class="mars-pv-img" alt="">
+      <div class="mars-pv-empty">${_pvT('等待采样开始…')}</div>
+      <button type="button" class="mars-pv-back hidden">${_pvT('正在看旧步骤 · 点这里回到实时')}</button>
+    </div>
+    <div class="mars-pv-strip"></div>
+    <div class="mars-pv-info"></div>
+    <button type="button" class="mars-pv-cancel" disabled>${_pvT('取消当前任务')}</button>`;
+  document.body.appendChild(el);
+  _pv.el = el;
+  _pv.box = { land: 360, port: 230 };
+  try {
+    const b = JSON.parse(localStorage.getItem(_PV_BOX_KEY) || 'null') || {};
+    if (b.land) _pv.box.land = b.land;
+    if (b.port) _pv.box.port = b.port;
+    // Only a dragged window has a saved spot; otherwise keep the bottom-right corner.
+    if (b.left && b.top) Object.assign(el.style, { left: b.left, top: b.top, right: 'auto', bottom: 'auto' });
+  } catch {}
+  _pv.orient = 'land';
+  el.style.width = _pv.box.land + 'px';
+  const saveBox = () => {
+    try { localStorage.setItem(_PV_BOX_KEY, JSON.stringify({ left: el.style.left || '', top: el.style.top || '', land: _pv.box.land, port: _pv.box.port })); } catch {}
+  };
+  _pv.saveBox = saveBox;
+  // The resize grip only changes the width; the height follows the task's aspect ratio.
+  new ResizeObserver(() => {
+    if (el.classList.contains('hidden') || _pv.sizing) return;
+    _pv.box[_pv.orient] = el.offsetWidth;
+    saveBox();
+  }).observe(el);
+  // Match the stage to the picture tela is making (portrait, landscape, square...).
+  el.querySelector('.mars-pv-img').addEventListener('load', ev => {
+    const { naturalWidth: w, naturalHeight: h } = ev.target;
+    if (!w || !h) return;
+    const ratio = `${w} / ${h}`;
+    const stage = el.querySelector('.mars-pv-stage');
+    if (stage.style.aspectRatio === ratio) return;
+    _pv.sizing = true;
+    stage.style.aspectRatio = ratio;
+    _pv.orient = w >= h ? 'land' : 'port';
+    el.style.width = _pv.box[_pv.orient] + 'px';
+    requestAnimationFrame(() => { _pv.sizing = false; });
+  });
+  // Drag by the title bar; keep the window on screen.
+  const head = el.querySelector('.mars-pv-head');
+  head.addEventListener('pointerdown', ev => {
+    if (ev.target.closest('button')) return;
+    const r = el.getBoundingClientRect();
+    const dx = ev.clientX - r.left, dy = ev.clientY - r.top;
+    head.setPointerCapture(ev.pointerId);
+    const move = e => {
+      const x = Math.min(Math.max(0, e.clientX - dx), innerWidth - 80);
+      const y = Math.min(Math.max(0, e.clientY - dy), innerHeight - 40);
+      Object.assign(el.style, { left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto' });
+    };
+    const up = () => { head.removeEventListener('pointermove', move); head.removeEventListener('pointerup', up); saveBox(); };
+    head.addEventListener('pointermove', move);
+    head.addEventListener('pointerup', up);
+  });
+  el.querySelector('.mars-pv-x').onclick = () => { _pv.closed = true; el.classList.add('hidden'); };
+  el.querySelector('.mars-pv-back').onclick = () => _pvGoLive();
+  // Cancel needs a second click within 3 s so a stray click doesn't kill a long render.
+  const cancel = el.querySelector('.mars-pv-cancel');
+  cancel.onclick = async () => {
+    if (!cancel.classList.contains('armed')) {
+      cancel.classList.add('armed');
+      cancel.textContent = _pvT('再点一次确认取消');
+      clearTimeout(_pv.armTimer);
+      _pv.armTimer = setTimeout(() => { cancel.classList.remove('armed'); cancel.textContent = _pvT('取消当前任务'); }, 3000);
+      return;
+    }
+    clearTimeout(_pv.armTimer);
+    cancel.classList.remove('armed');
+    cancel.disabled = true;
+    cancel.textContent = _pvT('正在停止…');
+    if (globalThis.cancelTask) await globalThis.cancelTask();
+    else await fetch('/api/task/cancel', { method: 'POST' }).catch(() => {});
+  };
+  return el;
+}
+
+function _pvShowStep(n) {
+  const el = _pv.el, f = _pv.steps[n];
+  if (!el || !f) return;
+  el.querySelector('.mars-pv-img').src = 'data:image/jpeg;base64,' + f;
+  el.querySelectorAll('.mars-pv-thumb').forEach(t => t.classList.toggle('on', +t.dataset.step === n));
+}
+
+function _pvGoLive() {
+  _pv.live = true;
+  _pv.el?.querySelector('.mars-pv-back')?.classList.add('hidden');
+  const last = _pv.steps.length - 1;
+  if (last >= 0) _pvShowStep(last);
+}
+
+function _pvRenderStrip() {
+  const strip = _pv.el.querySelector('.mars-pv-strip');
+  for (let n = 1; n < _pv.steps.length; n++) {
+    if (!_pv.steps[n]) continue;
+    let t = strip.querySelector(`[data-step="${n}"]`);
+    if (!t) {
+      t = document.createElement('img');
+      t.className = 'mars-pv-thumb';
+      t.dataset.step = n;
+      t.title = '#' + n;
+      t.onclick = () => {
+        if (!_pv.live && _pv.viewStep === n) { _pvGoLive(); return; }
+        _pv.live = false; _pv.viewStep = n;
+        _pv.el.querySelector('.mars-pv-back').classList.remove('hidden');
+        _pvShowStep(n);
+      };
+      strip.appendChild(t);
+    }
+    t.src = 'data:image/jpeg;base64,' + _pv.steps[n];
+  }
+}
+
+function marsPreviewReset() {
+  const el = _pvBuild();
+  _pv.closed = false; _pv.steps = []; _pv.live = true; _pv.total = 0; _pv.running = true;
+  el.querySelector('.mars-pv-strip').innerHTML = '';
+  el.querySelector('.mars-pv-img').removeAttribute('src');
+  el.querySelector('.mars-pv-empty').classList.remove('hidden');
+  el.querySelector('.mars-pv-back').classList.add('hidden');
+  el.querySelector('.mars-pv-step').textContent = '';
+  el.querySelector('.mars-pv-info').textContent = '';
+  const c = el.querySelector('.mars-pv-cancel');
+  c.disabled = false; c.classList.remove('armed'); c.textContent = _pvT('取消当前任务');
+}
+
+function marsPreviewFrame(msg) {
+  const el = _pvBuild();
+  if (!_pv.running) marsPreviewReset();
+  if (_pv.closed) return;
+  el.classList.remove('hidden');
+  el.querySelector('.mars-pv-empty').classList.add('hidden');
+  const info = msg.preview_info || [];
+  let step = 0;
+  for (const ln of info) {
+    const m = /step\s+(\d+)\s*\/\s*(\d+)/i.exec(ln);
+    if (m) { step = +m[1]; _pv.total = +m[2]; break; }
+  }
+  const idx = step || Math.max(1, _pv.steps.length - 1);
+  _pv.steps[idx] = msg.preview_frame;
+  el.querySelector('.mars-pv-step').textContent = step ? `${step} / ${_pv.total}` : '';
+  // Only the useful status lines; tela's own progress bar glyphs are dropped.
+  el.querySelector('.mars-pv-info').textContent = info
+    .filter(l => /vram|compute|s\/step|→/i.test(l))
+    .map(l => l.replace(/\s{2,}/g, '  '))
+    .join('\n');
+  if (_pv.live) _pvShowStep(idx);
+  _pvRenderStrip();
+}
+
+function marsPreviewIdle() {
+  if (!_pv.el || !_pv.running) return;
+  _pv.running = false;
+  const c = _pv.el.querySelector('.mars-pv-cancel');
+  c.disabled = true; c.classList.remove('armed'); c.textContent = _pvT('任务已结束');
+}
+
 Object.assign(globalThis, {
   _mirrorNumInput, snapshotRecipeFields, restoreRecipeFields, enhanceSearchSelect, ssOpenFor, ssClose,
   marsEnhanceSearchSelect: enhanceSearchSelect,
   renderBeginnerLoras, audioLockPayload, marsAfterRenderExtraLoras, marsAfterUpdateExtraLora,
   marsAfterRefreshCompatibilitySelects, marsOnBoot, marsAfterFillImgCkpt, marsIdeogramBadge, marsIdeogramMagic, saveWorkspaceNow, marsClearWorkspaceSession, marsWsRestoring,
+  marsPreviewReset, marsPreviewFrame, marsPreviewIdle,
 });

@@ -278,6 +278,7 @@ class TaskManager:
         self.cancel_flag = False
         self.history: deque[str] = deque(maxlen=2000)
         self.hud_lines: list[str] = []
+        self.preview_frame: dict[str, Any] | None = None  # Local: latest live preview (floating window)
         self.hud_status: str = ""
         self._last_hud_milestone: str = ""
         self.subscribers: list[queue.Queue[dict[str, Any]]] = []
@@ -306,6 +307,13 @@ class TaskManager:
                     pass
 
     def update_hud(self, lines: list[str]) -> None:
+        # Local: the preview picture goes to the floating window as a JPEG; the log keeps the text rows
+        from studio import local_ext as _lx
+        jpg, lines, info = _lx.split_hud_preview(list(lines))
+        if jpg is not None:
+            import base64
+            self.preview_frame = {"preview_frame": base64.b64encode(jpg).decode("ascii"), "preview_info": info}
+            self._broadcast(self.preview_frame)
         self.hud_lines = list(lines)
         qctrl = app_attr("QUEUE_CTRL")
         for raw_ln in lines:
@@ -380,6 +388,7 @@ class TaskManager:
             self.cancel_flag = False
             self.history.clear()
             self.hud_lines = []
+            self.preview_frame = None  # Local
             self.hud_status = ""
             self._last_hud_milestone = ""
             self._broadcast({"clear_hud": True})
@@ -530,6 +539,9 @@ class TaskManager:
         os_mod = app_attr("os", os)
         subproc_mod = app_attr("subprocess", subprocess)
         work_cwd = cwd or app_attr("BIN_DIR", BIN_DIR)
+        if capture_tela_hud:
+            from studio import local_ext as _lx  # Local: bigger live preview for the floating window
+            cmd = _lx.with_preview_scale(list(cmd))
         cmd_display = " ".join(f'"{c}"' if (" " in c and not c.startswith('"')) else c for c in cmd)
         self.log(f"[CMD] {cmd_display}")
         if env:

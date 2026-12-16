@@ -149,12 +149,18 @@ async def api_logs_stream() -> StreamingResponse:
     with tasks.lock:
         hist_slice = list(tasks.history)[-450:]
         hud_lines_snap = list(tasks.hud_lines)
+        preview_snap = getattr(tasks, "preview_frame", None)  # Local: reconnecting page gets the last frame
         hud_status_snap = tasks.hud_status
     for old_line in hist_slice:
         try:
             q.put_nowait({"line": old_line})
         except queue.Full:
             break
+    if preview_snap:
+        try:
+            q.put_nowait(dict(preview_snap))
+        except queue.Full:
+            pass
     if hud_lines_snap:
         try:
             q.put_nowait({"hud_lines": hud_lines_snap})

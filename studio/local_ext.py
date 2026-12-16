@@ -547,9 +547,100 @@ def fp16_video_vae_path(video_vae: str) -> str:
         return cand.replace("\\", "/")
     return _FP16_VIDEO_VAE
 
+
+# ---------------------------------------------------------------------------
+# Local: live sampling preview (floating window). tela's `--preview` HUD draws each
+# preview frame as truecolor half-block cells (top pixel = fg colour, bottom = bg) on
+# the left of every HUD row, with the status text (step x/N, vram, s/step) to the right.
+_HUD_CELL_RE = re.compile(r"\x1b\[([0-9;]*)m|(\u2580)|(\x1b\[[0-9;?]*[A-Za-z])|(.)", re.S)
+_HUD_SGR_STRIP = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+PREVIEW_SCALE = "4"  # tela max: 160 cells wide -> 160x90 px for 16:9
+
+
+def _hud_row_cells(row: str) -> tuple[list[tuple[tuple[int, int, int], tuple[int, int, int]]], str]:
+    """Split one HUD row into its leading half-block cells and the plain text after them."""
+    fg = bg = (0, 0, 0)
+    cells: list[tuple[tuple[int, int, int], tuple[int, int, int]]] = []
+    end = 0
+    for m in _HUD_CELL_RE.finditer(row):
+        sgr, block, other_esc, ch = m.groups()
+        if sgr is not None:
+            p = [int(x) for x in sgr.split(";") if x.isdigit()]
+            if len(p) >= 5 and p[0] == 38 and p[1] == 2:
+                fg = (p[2], p[3], p[4])
+            elif len(p) >= 5 and p[0] == 48 and p[1] == 2:
+                bg = (p[2], p[3], p[4])
+            continue
+        if block:
+            cells.append((fg, bg))
+            end = m.end()
+            continue
+        if other_esc:
+            continue
+        break  # first real character: the picture part of the row is over
+    text = _HUD_SGR_STRIP.sub("", row[end:]).replace("\u2580", "").strip()
+    return cells, text
+
+
+def split_hud_preview(lines: list[str]) -> tuple[bytes | None, list[str], list[str]]:
+    """Return (JPEG of the preview picture or None, HUD rows without the picture, plain status lines)."""
+    art: list[list[Any]] = []
+    rest: list[str] = []
+    info: list[str] = []
+    for row in lines:
+        cells, text = _hud_row_cells(row)
+        if len(cells) >= 8:
+            art.append(cells)
+            if text:
+                rest.append(text)
+                info.append(text)
+        else:
+            rest.append(row)
+            plain = _HUD_SGR_STRIP.sub("", row).strip()
+            if plain:
+                info.append(plain)
+    if len(art) < 2:
+        return None, list(lines), info
+    try:
+        from io import BytesIO
+
+        from PIL import Image
+    except Exception:
+        return None, list(lines), info
+    w = max(len(r) for r in art)
+    h = len(art) * 2
+    buf = bytearray(w * h * 3)
+    for y, r in enumerate(art):
+        for x, (top, bot) in enumerate(r):
+            i = ((2 * y) * w + x) * 3
+            buf[i:i + 3] = bytes(top)
+            j = ((2 * y + 1) * w + x) * 3
+            buf[j:j + 3] = bytes(bot)
+    out = BytesIO()
+    Image.frombytes("RGB", (w, h), bytes(buf)).save(out, format="JPEG", quality=90)
+    return out.getvalue(), rest, info
+
+
+def with_preview_scale(cmd: list[str]) -> list[str]:
+    """Ask tela for its largest live preview (Studio decodes it into the floating window)."""
+    if "--preview" not in cmd or "--preview-scale" in cmd:
+        return cmd
+    try:
+        from studio.core.hardware_doctor import _probe_tela_cli_capabilities
+        if not _probe_tela_cli_capabilities().get("preview_scale"):
+            return cmd
+    except Exception:
+        return cmd
+    i = cmd.index("--preview")
+    if i + 1 >= len(cmd) or str(cmd[i + 1]).lower() == "off":
+        return cmd
+    return [*cmd[: i + 2], "--preview-scale", PREVIEW_SCALE, *cmd[i + 2:]]
+
 __all__ = [
     "frozen_update_check",
     "fp16_video_vae_path",
+    "split_hud_preview",
+    "with_preview_scale",
     "ideogram_magic_prompt",
     "is_ideogram_ckpt",
     "ideogram_scan",

@@ -30,3 +30,36 @@
 .xlora-row { display: flex; gap: 6px; align-items: center; }
 .xlora-row input[type="number"] { width: 62px; flex: 0 0 62px; }
 .xlora-add { align-self: flex-start; }
+
+/* Local: live sampling preview floating window */
+.mars-pv { position: fixed; right: 18px; bottom: 18px; width: 360px; min-width: 180px; max-width: 92vw;
+  z-index: 9000; display: flex; flex-direction: column; gap: 6px; padding: 8px; box-sizing: border-box;
+  background: var(--surface, #fff); color: var(--text, #222); border: 1px solid var(--border, #d0d4dc);
+  border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.25); resize: horizontal; overflow: hidden; }
+.mars-pv.hidden { display: none; }
+.mars-pv-head { display: flex; align-items: center; gap: 8px; cursor: move; user-select: none; font-size: 13px; }
+.mars-pv-title { font-weight: 600; }
+.mars-pv-step { flex: 1; opacity: .75; font-variant-numeric: tabular-nums; }
+.mars-pv-x { border: 0; background: none; color: inherit; cursor: pointer; font-size: 14px; opacity: .6; padding: 0 2px; }
+.mars-pv-x:hover { opacity: 1; }
+.mars-pv-stage { position: relative; flex: none; width: 100%; aspect-ratio: 16 / 9; max-height: 78vh; background: #111; border-radius: 6px; display: flex;
+  align-items: center; justify-content: center; overflow: hidden; }
+.mars-pv-img { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }
+.mars-pv-img:not([src]) { display: none; }
+.mars-pv-empty { position: absolute; color: #aaa; font-size: 12px; }
+.mars-pv-empty.hidden, .mars-pv-back.hidden { display: none; }
+.mars-pv-back { position: absolute; left: 6px; bottom: 6px; font-size: 11px; padding: 2px 8px; border-radius: 10px;
+  border: 0; background: rgba(0,0,0,.65); color: #fff; cursor: pointer; }
+.mars-pv-strip { display: flex; gap: 3px; overflow-x: auto; flex: none; min-height: 0; }
+.mars-pv-strip:empty { display: none; }
+.mars-pv-thumb { height: 30px; border-radius: 3px; cursor: pointer; opacity: .55; outline: 2px solid transparent; }
+.mars-pv-thumb:hover, .mars-pv-thumb.on { opacity: 1; }
+.mars-pv-thumb.on { outline-color: #3b82f6; }
+.mars-pv-info { font: 11px/1.35 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; opacity: .75; flex: none; }
+.mars-pv-info:empty { display: none; }
+.mars-pv-cancel { flex: none; padding: 6px; border-radius: 6px; border: 1px solid #dc2626; background: transparent;
+  color: #dc2626; font-weight: 600; cursor: pointer; }
+.mars-pv-cancel:hover:not(:disabled) { background: rgba(220,38,38,.08); }
+.mars-pv-cancel.armed { background: #dc2626; color: #fff; }
+.mars-pv-cancel:disabled { opacity: .45; cursor: default; border-color: currentColor; color: inherit; }
+[data-theme="dark"] .mars-pv { background: #1f2329; color: #e6e6e6; border-color: #3a3f47; }

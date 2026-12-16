@@ -5701,5 +5701,6 @@
   "锐度潜空间放大模型": "sharpening latent upscale model",
   "自动选择已装的放大模型": "Auto-select an installed upscale model",
   "自动选择已装的": "Auto-select an installed",
-  "放大模型": "upscale model"
+  "放大模型": "upscale model",
+  "潜空间放大模型（二选一）": "Latent upscale model (pick one)"
 }

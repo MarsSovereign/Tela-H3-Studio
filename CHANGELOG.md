@@ -7,11 +7,17 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 
 ---
 
-## 2026.12.17
+## 2026.12.16.2
+
+> **Note for existing recipes:** with the latent upscaler on, the canvas now means the *final output* size (it used to be the stage-1 size). A recipe saved before this release renders at half the size you expect; set the canvas to the output size you want.
 
 ### Changed
 - **Latent two-stage upscale works like ComfyUI SelfLift**: the canvas is the final output size; set the small-image ratio (stage 1 renders at canvas × ratio) and, for split, the hires steps (S1 = total − hires). The separate S1, split-sigma, scale and output W×H fields are gone. Multi-segment continued segments, which skip the latent stage (tela#349), now render directly at the canvas size.
 - Mode labels: split (SelfLift-like) / upscale+refine (upscale, then refine with the same model) / upscale_only (upscale only, no resampling), each with a one-line explanation. 3D-Conv / LMS are labelled "latent upscale models" (they only upscale). The refine-steps hint now says plainly that tela derives the steps from stage-1 steps × denoise.
+- A different model for the refine pass, same-size refine and a separate refine step count are requested upstream ([sfumato-ai/tela#427](https://github.com/sfumato-ai/tela/issues/427)) and will follow once tela supports them natively.
+
+### Docs
+- README (English and Chinese) now describes Tela WebUI's own features in full; upstream features are summarised with credit. This changelog lists only Tela WebUI's changes; the upstream history moved to `docs/upstream/`.
 
 ## 2026.12.16
 

@@ -5460,5 +5460,12 @@
   "再点一次确认取消": "Click again to confirm",
   "正在停止…": "Stopping…",
   "任务已结束": "Task finished",
-  "手动取消": "manually cancelled"
+  "手动取消": "manually cancelled",
+  "鼠标停在这里按 Ctrl+V 可直接粘贴素材": "Hover here and press Ctrl+V to paste media",
+  "把鼠标移到要放素材的上传框上，再按 Ctrl+V": "Move the mouse over the upload box first, then press Ctrl+V",
+  "鼠标停在这里按": "Hover here and press",
+  "可直接粘贴素材": "to paste media",
+  "把鼠标移到要放素材的上传框上，再按": "Move the mouse over the upload box first, then press",
+  "把鼠标移到要放素材的上传框上": "Move the mouse over the upload box first",
+  "再按": "then press"
 }

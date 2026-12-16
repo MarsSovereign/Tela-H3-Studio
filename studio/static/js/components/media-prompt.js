@@ -350,6 +350,31 @@ export function bindDropZones() {
     if (!hit) { toast('请将文件拖入虚线上传框内'); return; }
     uploadFilesToTarget(hit.target, files);
   });
+
+  // Local: Ctrl+V pastes clipboard files/images into the upload box under the mouse pointer.
+  let hoverHit = null;
+  document.addEventListener('mouseover', (e) => {
+    hoverHit = findDropTarget(e.target);
+    if (hoverHit && !hoverHit.drop.dataset.pasteTip) {
+      hoverHit.drop.dataset.pasteTip = '1';
+      if (!hoverHit.drop.title) hoverHit.drop.title = globalThis.I18n?.text?.('鼠标停在这里按 Ctrl+V 可直接粘贴素材') || '鼠标停在这里按 Ctrl+V 可直接粘贴素材';
+    }
+  });
+  document.addEventListener('paste', (e) => {
+    const files = Array.from(e.clipboardData?.files || []);
+    if (!files.length) return;            // plain text paste: leave it to the input box
+    const hit = hoverHit && document.contains(hoverHit.drop) ? hoverHit : null;
+    if (!hit) {
+      const ae = document.activeElement;
+      if (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) return;
+      toast('把鼠标移到要放素材的上传框上，再按 Ctrl+V');
+      return;
+    }
+    e.preventDefault();
+    hit.drop.classList.add(hit.cls);
+    setTimeout(() => hit.drop.classList.remove(hit.cls), 400);
+    uploadFilesToTarget(hit.target, files);
+  });
 }
 
 export function _classifyRatioJs(w, h) {

@@ -621,6 +621,11 @@ def split_hud_preview(lines: list[str]) -> tuple[bytes | None, list[str], list[s
     return out.getvalue(), rest, info
 
 
+def is_upscale_only(cmd: list[str]) -> bool:
+    """A standalone/second-stage upscale run (tela render -i X --upscaler ..., no prompt): nothing worth previewing."""
+    return "--upscaler" in cmd and "--prompt" not in cmd
+
+
 def with_preview_scale(cmd: list[str]) -> list[str]:
     """Ask tela for its largest live preview (Studio decodes it into the floating window)."""
     if "--preview" not in cmd or "--preview-scale" in cmd:
@@ -637,6 +642,7 @@ def with_preview_scale(cmd: list[str]) -> list[str]:
     return [*cmd[: i + 2], "--preview-scale", PREVIEW_SCALE, *cmd[i + 2:]]
 
 __all__ = [
+    "is_upscale_only",
     "frozen_update_check",
     "fp16_video_vae_path",
     "split_hud_preview",

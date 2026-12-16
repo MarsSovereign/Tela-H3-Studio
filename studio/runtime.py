@@ -279,6 +279,7 @@ class TaskManager:
         self.history: deque[str] = deque(maxlen=2000)
         self.hud_lines: list[str] = []
         self.preview_frame: dict[str, Any] | None = None  # Local: latest live preview (floating window)
+        self.preview_live: bool = True  # Local: False while an upscale-only command runs
         self.hud_status: str = ""
         self._last_hud_milestone: str = ""
         self.subscribers: list[queue.Queue[dict[str, Any]]] = []
@@ -310,7 +311,7 @@ class TaskManager:
         # Local: the preview picture goes to the floating window as a JPEG; the log keeps the text rows
         from studio import local_ext as _lx
         jpg, lines, info = _lx.split_hud_preview(list(lines))
-        if jpg is not None:
+        if jpg is not None and getattr(self, "preview_live", True):
             import base64
             self.preview_frame = {"preview_frame": base64.b64encode(jpg).decode("ascii"), "preview_info": info}
             self._broadcast(self.preview_frame)
@@ -541,7 +542,9 @@ class TaskManager:
         work_cwd = cwd or app_attr("BIN_DIR", BIN_DIR)
         if capture_tela_hud:
             from studio import local_ext as _lx  # Local: bigger live preview for the floating window
-            cmd = _lx.with_preview_scale(list(cmd))
+            self.preview_live = not _lx.is_upscale_only(list(cmd))  # upscale runs get no preview window
+            if self.preview_live:
+                cmd = _lx.with_preview_scale(list(cmd))
         cmd_display = " ".join(f'"{c}"' if (" " in c and not c.startswith('"')) else c for c in cmd)
         self.log(f"[CMD] {cmd_display}")
         if env:

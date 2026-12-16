@@ -31,6 +31,7 @@ export const MAX_TERM_LINES = 2000;
 export const DEFAULT_STEP = { swap: 'ps-2', video: 'pv-2', image: 'pi-2', upscale: 'pu-1' };
 export const HW_DOCK_STORAGE_KEY = 'tela.ui.hwDockCollapsed';
 export const TELA_REF_DRAG_MIME = 'application/x-tela-ref-idx';
+export const TELA_GALLERY_DRAG_MIME = 'application/x-tela-gallery-item';  // Local
 export const ANSI_16 = [
   '#1e293b', '#ef4444', '#22c55e', '#eab308', '#3b82f6', '#a855f7', '#06b6d4', '#e2e8f0',
   '#64748b', '#f87171', '#4ade80', '#facc15', '#60a5fa', '#c084fc', '#22d3ee', '#ffffff'

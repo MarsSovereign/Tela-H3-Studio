@@ -8,6 +8,7 @@ import {
   lastDraftSent,
   refPopState,
   TELA_REF_DRAG_MIME,
+  TELA_GALLERY_DRAG_MIME,
 } from '../core/store-schema.js';
 import {
   esc,
@@ -269,6 +270,23 @@ export async function uploadFilesToTarget(target, fileList) {
   }
 }
 
+// Local: put an existing output file into an upload box without uploading anything (same as the stage's 2× button).
+function useGalleryFileForTarget(target, g) {
+  const typeErr = acceptDroppedFile(target, { name: g.name || g.path, type: '' });
+  if (typeErr) { toast(typeErr); return; }
+  const kind = classifyDroppedFile({ name: g.name || g.path, type: '' });
+  const d = {
+    path: g.path, url: g.url, orig_name: g.name, media_type: kind,
+    meta: (g.width && g.height) ? { width: g.width, height: g.height } : null,
+  };
+  if (target.startsWith('shotRefmod:')) {
+    openRefmodModal('video', { shotIdx: Number(target.split(':')[1]), prefillRefs: [{ path: d.path, url: d.url, name: d.orig_name, media_type: kind }] });
+    return;
+  }
+  if (target === 'swapExtra' && (state.swap.extraRefs || []).length >= 6) { toast('最多支持 6 张追加参考图'); return; }
+  applyUploadedFile(target, d);
+}
+
 export function bindDropZones() {
   if (window._dropZonesBound) return;
   window._dropZonesBound = true;
@@ -285,7 +303,9 @@ export function bindDropZones() {
     const m = (drop.getAttribute('onclick') || '').match(/pickFile\('([^']+)'\)/);
     return m ? { drop, target: m[1], cls: 'dragover' } : null;
   };
-  const hasFiles = (dt) => !activeRefDrag && !!dt && Array.from(dt.types || []).includes('Files');
+  // Local: a gallery card counts as a file drop too (it carries the finished file's path, see galCardDragStart)
+  const isGalleryDrag = (dt) => !!dt && Array.from(dt.types || []).includes(TELA_GALLERY_DRAG_MIME);
+  const hasFiles = (dt) => !activeRefDrag && !!dt && (Array.from(dt.types || []).includes('Files') || isGalleryDrag(dt));
 
   document.addEventListener('dragenter', (e) => {
     if (!hasFiles(e.dataTransfer)) return;
@@ -318,6 +338,13 @@ export function bindDropZones() {
     if (!hasFiles(e.dataTransfer)) return;
     e.preventDefault();
     e.stopPropagation();
+    if (isGalleryDrag(e.dataTransfer)) {
+      if (!hit) { toast('请将文件拖入虚线上传框内'); return; }
+      let g = null;
+      try { g = JSON.parse(e.dataTransfer.getData(TELA_GALLERY_DRAG_MIME) || 'null'); } catch {}
+      if (g?.path) useGalleryFileForTarget(hit.target, g);
+      return;
+    }
     const files = e.dataTransfer?.files;
     if (!files?.length) return;
     if (!hit) { toast('请将文件拖入虚线上传框内'); return; }

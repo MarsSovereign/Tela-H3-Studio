@@ -7,6 +7,7 @@ import {
   state,
   GAL_PAGE_SIZE,
   SchemaMigrator,
+  TELA_GALLERY_DRAG_MIME,
 } from '../core/store-schema.js';
 import {
   esc,
@@ -445,6 +446,16 @@ export function renderActiveStage() {
   }
 }
 
+// Local: dragging a gallery card hands over the finished file itself (path), never the 360px thumbnail picture.
+export function galCardDragStart(e, rel) {
+  const g = (galleryItems || []).find(x => (x.rel || x.name) === rel || x.name === rel);
+  if (!g || !g.path || !e.dataTransfer) return;
+  e.dataTransfer.effectAllowed = 'copy';
+  e.dataTransfer.setData(TELA_GALLERY_DRAG_MIME, JSON.stringify({
+    path: g.path, url: g.url, name: g.name, width: g.width || 0, height: g.height || 0,
+  }));
+}
+
 export function handoffActiveToUpscale() {
   if (!activeStageItem || !activeStageItem.path) return toast('请先选择一个已生成的成片');
   state.upscale.inputPath = activeStageItem.path;
@@ -510,9 +521,9 @@ export function renderGallery() {
     const orientCls = g.orientation === 'portrait' ? 'gal-portrait' : (g.orientation === 'square' ? 'gal-square' : 'gal-landscape');
     const thumbUrl = g.thumb_url || buildThumbUrl(g.url, g.mtime || '', 360);
     return `
-    <div class="gal-card ${isAct ? 'active' : ''}" data-rel="${esc(key)}" onclick="selectGalleryByName(this.dataset.rel)">
+    <div class="gal-card ${isAct ? 'active' : ''}" data-rel="${esc(key)}" draggable="true" ondragstart="galCardDragStart(event,this.dataset.rel)" onclick="selectGalleryByName(this.dataset.rel)">
       <div class="gal-th ${orientCls}">
-        <img loading="lazy" src="${esc(thumbUrl)}" data-fallback-src="${esc(g.url)}" onerror="onThumbImgError(this)" />
+        <img loading="lazy" draggable="false" src="${esc(thumbUrl)}" data-fallback-src="${esc(g.url)}" onerror="onThumbImgError(this)" />
         <button type="button" class="gal-star ${g.starred ? 'on' : ''}" title="${g.starred ? '取消收藏' : '收藏'}" data-kind="${esc(g.kind)}" data-rel="${esc(key)}" data-name="${esc(g.name)}" onclick="toggleGalleryStar(this.dataset.kind,this.dataset.rel,this.dataset.name,event)">${g.starred ? '★' : '☆'}</button>
         ${g.elapsed_text ? `<span class="gal-elapsed" data-i18n-skip>${esc(g.elapsed_text)}</span>` : ''}
         <span class="gal-t">${tagMap[g.kind] || g.kind}</span>
@@ -1173,7 +1184,7 @@ export async function openOutputFolder() {
 registerActions({
   loadGallery, refreshGallerySafe, syncGalleryForCompletedTask, selectGalleryItem, syncGalleryActiveCard,
   toggleGalleryStarFilter, toggleGalleryStar, copyStagePrompt, renderStageParamsFold,
-  pauseAllStageVideos, releaseStageVideos, clearActiveStage, renderActiveStage, handoffActiveToUpscale,
+  pauseAllStageVideos, releaseStageVideos, clearActiveStage, renderActiveStage, handoffActiveToUpscale, galCardDragStart,
   selectGalleryByName, setGalPage, renderGallery, deleteGallery, extractLastFrameToVideo,
   handoffImage, reuseActiveStageMeta, applyMetaParamsToWorkspace, toggleSwapPip,
   toggleSwapFullscreen, initSwapSeekSync, setSwapStage, updateXrayOpacity,

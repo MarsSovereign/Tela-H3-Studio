@@ -102,12 +102,14 @@ def api_seq_status(project_id: str = "") -> dict[str, Any]:
             for s in _segs.take_srcs(t):
                 a = alive.get(str(s["key"]))
                 srcs.append({"key": s["key"], "dir": s.get("dir", ""), "sid": a[0] if a else (s.get("sid") or ""),
-                             "no": a[1] if a else (s.get("no") or 0), "gone": a is None})
+                             "no": a[1] if a else (s.get("no") or 0), "gone": a is None, "out": s.get("out")})
             tl.append({"srcs": srcs,"key": t["key"], "n": t.get("no") or n, "at": t.get("at") or int(tr.stat().st_mtime), "seed": t.get("seed"),
                        "reroll": bool(t.get("reroll")), "ctx": t.get("ctx", 0), "ui_snap": t.get("ui_snap"),
                        "prev_key": t.get("prev_key"),
                        "prev_sid": src[0] if src else (t.get("prev_sid") or ""), "prev_no": src[1] if src else (t.get("prev_no") or 0),
                        "prev_gone": bool(pk) and src is None, "raw_url": outputs_url(tr, out_dir),
+                       "frames": t.get("frames", 0), "span0": t.get("span0"), "span": t.get("span"),  # 出入点
+                       "in_f": t.get("in_f"), "out_f": t.get("out_f"), "locks": t.get("locks"),
                        "body_url": outputs_url(tb, out_dir) if tb.is_file() else ""})
         out.append({
             "id": sid, "ctx": e.get("ctx", 0), "frames": e.get("frames", 0), "mtime": int(raw.stat().st_mtime),
@@ -144,6 +146,28 @@ def api_seq_take_select(body: SeqTakeSelectReq) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"ok": True, "key": t["key"]}
+
+
+class SeqTakeTrimReq(BaseModel):  # 多段 — a version's in/out point (raw-clip frames; None clears)
+    project_id: str
+    seg_id: str
+    key: str
+    in_f: int | None = None
+    out_f: int | None = None
+
+
+@router.post("/api/seq/take/trim")
+def api_seq_take_trim(body: SeqTakeTrimReq) -> dict[str, Any]:
+    from studio import segments as _segs
+    from studio.core.hardware_doctor import find_tool
+    if _tasks().running:
+        raise HTTPException(status_code=409, detail="正在出片，等这次跑完再改出入点")
+    proj = _out_dir() / _segs.SEQ_SUBDIR / _segs.safe_id(body.project_id)
+    try:
+        res = _segs.set_take_trim(proj, find_tool("ffmpeg"), _segs.safe_id(body.seg_id), body.key, body.in_f, body.out_f)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True, **res}
 
 
 class SeqTakeDeleteReq(BaseModel):  # 多段 — delete one version (+ optionally what continues from it)

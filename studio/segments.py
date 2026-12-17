@@ -800,6 +800,62 @@ def body_span(frames: int, ch: int, ct: int, want: int, keep_tail: bool, *, need
     return start, start + want
 
 
+def trim_span(span0: tuple[int, int], t: dict[str, Any], *, lock_start: bool, lock_end: bool) -> tuple[int, int]:
+    """A version's in/out points (frames of its raw clip) cut its film span further. An end that is locked to a
+    neighbour's frames (a Before's start / a locked tail) keeps its place, or the seam would no longer match."""
+    s, e = int(span0[0]), int(span0[1])
+    i, o = t.get("in_f"), t.get("out_f")
+    if i is not None and not lock_start:
+        s = max(s, min(int(i), e - 1))
+    if o is not None and not lock_end:
+        e = min(e, max(int(o), s + 1))
+    return s, e
+
+
+def _span0_of(t: dict[str, Any]) -> tuple[int, int] | None:
+    if isinstance(t.get("span0"), list) and len(t["span0"]) == 2:
+        return int(t["span0"][0]), int(t["span0"][1])
+    try:  # versions made before in/out points: their body is exactly the untrimmed span
+        a, b = str(t.get("body_key") or "").split(":")[:2]
+        return int(a), int(b)
+    except ValueError:
+        return None
+
+
+def set_take_trim(proj_dir: Path, ffmpeg: str, sid: str, key: str, in_f: int | None, out_f: int | None) -> dict[str, Any]:
+    """Set (None = clear) one version's in/out point and re-cut its film part now. The raw clip is never touched,
+    so clearing the points brings the whole version back; what continues from it re-renders on the next run."""
+    man_p = proj_dir / "manifest.json"
+    manifest = json.loads(man_p.read_text(encoding="utf-8")) if man_p.is_file() else {}
+    entry = manifest.get(sid)
+    if not isinstance(entry, dict):
+        raise ValueError("这一段还没有出过片")
+    takes, active = seg_takes(entry)
+    t = next((x for x in takes if x["key"] == key), None)
+    raw = Path(str((t or {}).get("raw") or ""))
+    if not t or not raw.is_file():
+        raise ValueError("这个版本的文件已经不在了")
+    span0 = _span0_of(t)
+    if span0 is None:
+        raise ValueError("这个版本缺少片段范围记录，请先重新运行一次（参数不变会直接用缓存）")
+    for k, v in (("in_f", in_f), ("out_f", out_f)):
+        if v is None:
+            t.pop(k, None)
+        else:
+            t[k] = max(0, int(v))
+    locks = t.get("locks") or [False, False]
+    s, e = trim_span(span0, t, lock_start=bool(locks[0]), lock_end=bool(locks[1]))
+    body = Path(str(t.get("body") or "")) if t.get("body") else raw.with_name(raw.stem + "_body.mp4")
+    trim_clip(ffmpeg, raw, body, s, None, end_frame=e)
+    tail = ":".join(str(t.get("body_key") or "::").split(":")[2:])
+    t.update(body=str(body), body_key=f"{s}:{e}:{tail}", span=[s, e])
+    entry["takes"] = takes
+    if active == key:
+        entry.update(body=str(body), body_key=t["body_key"])
+    man_p.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"span": [s, e], "span0": list(span0), "in_f": t.get("in_f"), "out_f": t.get("out_f")}
+
+
 def take_srcs(t: dict[str, Any]) -> list[dict[str, Any]]:
     """The versions one version was made from: [{key, sid, no, dir}] (older versions recorded only one, as prev_*)."""
     if isinstance(t.get("srcs"), list):
@@ -892,9 +948,11 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
         bridge = bool(hsrc and tsrc)
         ctx = ch or ct  # the single locked span of a one-sided continuation (kept for old fingerprints)
         # the versions this one continues from: the previous segment's (head) and/or the next one's (tail)
-        srcs = ([{"key": hsrc[1], "sid": hsrc[2], "no": hsrc[3], "dir": "prev"}] if hsrc else []) + \
+        srcs = ([{"key": hsrc[1], "sid": hsrc[2], "no": hsrc[3], "dir": "prev", **({"out": hsrc[4]} if hsrc[4] is not None else {})}] if hsrc else []) + \
                ([{"key": tsrc[1], "sid": tsrc[2], "no": tsrc[3], "dir": "next"}] if tsrc else [])
-        prev_fp = srcs[0]["key"] if len(srcs) == 1 else [x["key"] for x in srcs]
+        # a version continued from a cut-short previous version names that out point too (unset = old fingerprints)
+        _fpk = [x["key"] + (f"@{x['out']}" if x.get("out") is not None else "") for x in srcs]
+        prev_fp = _fpk[0] if len(_fpk) == 1 else _fpk
         audio = dict(seg.get("audio") or {})
         amode = str(audio.get("mode") or "generate").lower()
         apath = str(audio.get("path") or "").strip()
@@ -1076,14 +1134,18 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
                 _drop_take_files(takes.pop(0))
         # ---- body = drop the locked frames at either end (+ optional exact length)
         body_p = out_raw.with_name(out_raw.stem + "_body.mp4")
-        start_f, end_f = body_span(int(cached.get("frames") or total), ch, ct, int(round(seconds * FPS)), keep_tail,
-                                   need_start=idx > 0 and tails[idx - 1], need_end=idx + 1 < total_n and heads[idx + 1])
+        need_start = idx > 0 and tails[idx - 1]
+        span0 = body_span(int(cached.get("frames") or total), ch, ct, int(round(seconds * FPS)), keep_tail,
+                          need_start=need_start, need_end=idx + 1 < total_n and heads[idx + 1])
+        locks = [bool(ch > 0 or need_start), bool(ct > 0)]  # ends pinned to a neighbour's frames: no in/out point there
+        start_f, end_f = trim_span(span0, cached, lock_start=locks[0], lock_end=locks[1])
         body_key = f"{start_f}:{end_f}:{json.dumps(prev_fp) if cont else ''}"
         if status != "rendered" and Path(cached.get("body") or "").is_file() and cached.get("body_key") == body_key:
             body_p = Path(cached["body"])
         else:
             trim_clip(ffmpeg, out_raw, body_p, start_f, None, end_frame=end_f)
-        cached.update(body=str(body_p), body_key=body_key, ctx=ctx, frames=cached.get("frames") or total)
+        cached.update(body=str(body_p), body_key=body_key, ctx=ctx, frames=cached.get("frames") or total,
+                      span0=list(span0), span=[start_f, end_f], locks=locks)
         if status == "rendered":
             cached["frames"] = total
         manifest[sid] = {"fp": cached.get("fp", ""), "raw": str(out_raw), "body": str(body_p), "ctx": ctx,
@@ -1092,12 +1154,26 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
         body_of[idx] = body_p
         # the segments continuing from this one name this exact version in their fingerprint, so switching versions
         # re-renders what continues from it
-        done[idx] = (out_raw, cached["key"], sid, int(cached.get("no") or 0))
+        # an out point: the next segment continues from the frames just before it (the raw clip stays whole)
+        cut_out = end_f if cached.get("out_f") is not None and not locks[1] and end_f < span0[1] else None
+        src_clip = out_raw
+        if cut_out is not None:
+            src_clip = proj_dir / "work" / f"cut_{fingerprint(cached['key'])[:10]}_{cut_out}.mp4"
+            if not src_clip.is_file():
+                src_clip.parent.mkdir(parents=True, exist_ok=True)
+                trim_clip(ffmpeg, out_raw, src_clip, 0, None, end_frame=cut_out)
+        done[idx] = (src_clip, cached["key"], sid, int(cached.get("no") or 0), cut_out)
         results.append({"id": sid, "index": idx, "status": status, "raw": str(out_raw), "body": str(body_p),
                         "raw_url": deps["outputs_url"](out_raw), "body_url": deps["outputs_url"](body_p)})
 
     results.sort(key=lambda r: r["index"])
     film = sorted(body_of)
+    rng = seq.get("export_range")  # 导出指定范围: [from, to] segment numbers (1-based), both kept
+    if isinstance(rng, (list, tuple)) and len(rng) == 2 and seq.get("export_film"):
+        a, b = sorted(max(1, int(x)) for x in rng)
+        film = [i for i in film if a - 1 <= i <= b - 1]
+        if not film:
+            raise RuntimeError(f"多段：第 {a}–{b} 段里没有任何一段有成片")
     bodies = [body_of[i] for i in film]
     # a seam is continuous when the two neighbours are joined either way (↓ or ↑)
     body_conts = [k > 0 and film[k - 1] == i - 1 and (heads[i] or tails[i - 1]) for k, i in enumerate(film)]
@@ -1107,7 +1183,8 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
     if not seq.get("export_film"):
         # a normal run hands back only the segments that ran; the whole film is joined by 工程 ▾ → 导出整片
         return _emit_segments(req, base, segs, results, name, out_root, deps, ffprobe, log, pid)
-    final = deps["resolve_out_path"](out_root, str(base.out_name or ""), f"{name}_{len(bodies)}段.mp4", ".mp4")
+    part = f"_第{film[0] + 1}-{film[-1] + 1}段" if isinstance(rng, (list, tuple)) and len(rng) == 2 else f"_{len(bodies)}段"
+    final = deps["resolve_out_path"](out_root, str(base.out_name or ""), f"{name}{part}.mp4", ".mp4")
     work_dir = proj_dir / "work"
     work_dir.mkdir(parents=True, exist_ok=True)
     joined = work_dir / "joined.mp4"

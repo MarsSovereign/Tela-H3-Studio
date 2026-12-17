@@ -150,3 +150,7 @@ body.vid-seq #p-video button[onclick="telaInsertDialog('pVidPrompt')"] { display
 .sq-seam .sq-ins { margin-left: auto; opacity: .75; }
 .sq-seam .sq-ins:hover { opacity: 1; color: var(--blue); border-color: var(--blue-l); }
 .sq-badge { font-size: 11px; padding: 0 7px; border-radius: 99px; background: var(--blue-s); color: var(--blue); border: 1px solid var(--blue-l); }
+
+/* Local: 出入点 row */
+.sq-trim { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 4px; }
+.sq-trim .btn[disabled] { opacity: .45; cursor: not-allowed; }

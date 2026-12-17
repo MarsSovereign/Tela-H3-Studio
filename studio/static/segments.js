@@ -522,6 +522,28 @@
   function needSrcs(i) {
     return [contFwd(i) ? P.segs[i - 1] : null, contBack(i) ? P.segs[i + 1] : null].filter(Boolean);
   }
+  /** The frame a version is cut at for the next segment to continue from (null = its own end). */
+  function effOut(t) {
+    if (!t || t.out_f == null || t.locks?.[1] || !t.span || !t.span0) return null;
+    return t.span[1] < t.span0[1] ? t.span[1] : null;
+  }
+  /** 出入点 row under the player: points in seconds of the version's own clip, buttons work at the playhead. */
+  function trimHtml(s, t) {
+    if (!t || !t.span0) return '';
+    const sec = f => (f / 24).toFixed(2) + 's';
+    const lockIn = !!t.locks?.[0], lockOut = !!t.locks?.[1];
+    const cut = t.span && (t.span[0] !== t.span0[0] || t.span[1] !== t.span0[1]);
+    const info = cut ? `用 ${sec(t.span[0])}–${sec(t.span[1])}（原本 ${sec(t.span0[0])}–${sec(t.span0[1])}）` : `用整段 ${sec(t.span0[0])}–${sec(t.span0[1])}`;
+    const b = (lbl, fn, dis, tip) => `<button type="button" class="btn btn-sm" ${dis ? 'disabled' : ''} title="${H(tip)}" onclick="SeqUI.${fn}('${s.id}','${H(t.key)}')">${lbl}</button>`;
+    return `<div class="sq-trim">
+        <span class="sq-lbl">出入点</span>
+        ${b('入点 = 这里', 'trimIn', lockIn, lockIn ? '开头接着上一段（或被上一段倒接），剪掉会对不上接缝' : '成片里这一版从播放器当前位置开始')}
+        ${b('出点 = 这里', 'trimOut', lockOut, lockOut ? '结尾锁在下一段开头上，剪掉会对不上接缝' : '成片里这一版剪到播放器当前位置；接着它的下一段也从这里接（下次运行重跑下一段）')}
+        ${b('结尾退 17 帧', 'trimDrop', lockOut, '结尾跑偏了：出点往前挪 17 帧，下一段从那里重新接（原片完整保留）')}
+        ${cut || t.in_f != null || t.out_f != null ? b('清除', 'trimClear', false, '回到整段（原片一直都在）') : ''}
+        <span class="sq-sub">${info}</span>
+      </div>`;
+  }
   /** The main version of card i was not made from the current main versions of the cards it hangs on. */
   function chainStale(s, i) {
     if (!s.out) return false;
@@ -530,7 +552,9 @@
     if (!t || !have.length) return false;  // unknown (made before sources were recorded)
     return needSrcs(i).some(nb => {
       const x = have.find(h => h.sid === nb.id);
-      return !x || x.gone || x.key !== nb.out?.active;
+      if (!x || x.gone || x.key !== nb.out?.active) return true;
+      // the version is right, but its out point moved since this one was made from it
+      return x.dir === 'prev' && (x.out ?? null) !== effOut((nb.out.takes || []).find(k => k.key === nb.out.active));
     });
   }
   /** Which versions of which segments a version continues from, and whether that still holds. */
@@ -608,12 +632,13 @@
     const unknownFrom = !ln && shownT && (contFwd(i) || contBack(i)) && shownT.prev_key == null && !shownT.srcs;
     const kids = shownT ? childrenOf([shownT.key]).filter(c => tSrcs(c.t).some(x => x.key === shownT.key)) : [];
     return `<div class="sq-out">
-        <video src="${H(src)}" controls preload="metadata"></video>
+        <video src="${H(src)}${shownT?.span ? '?v=' + shownT.span.join('-') : ''}" controls preload="metadata" data-seqvid="${s.id}"></video>
         <div class="sq-takes">
           ${takes.length ? `<span class="sq-lbl">版本</span>${chips}` : ''}
           ${takes.length > 1 && !isMain ? `<button type="button" class="btn btn-sm btn-blue" onclick="SeqUI.pickTake('${s.id}','${H(showKey)}')">设为主线</button>` : ''}
           <button type="button" class="btn btn-sm ${s.reroll ? 'btn-blue' : ''}" onclick="SeqUI.reroll('${s.id}')" title="参数不变，换个种子再出一版（旧版本都保留，可以随时切回来）">${s.reroll ? '✓ 下次运行再抽一次' : '🎲 再抽一次'}</button>
         </div>
+        ${trimHtml(s, shownT)}
         <span class="sq-sub">${isMain ? '主线' : `正在看 #${(takes.find(t => t.key === showKey) || {}).n} · 不是主线`}${shown.ctx ? `（已去掉开头 ${shown.ctx} 帧承接部分）` : ''}</span>
         ${ln ? `<span class="sq-sub sq-from ${ln.warn ? 'sq-warn' : ''}">↖ ${H(ln.txt)}</span>` : ''}
         ${unknownFrom ? `<span class="sq-sub sq-from">↖ 接自上一段哪个版本：不清楚（旧版本没有记录）</span>` : ''}
@@ -747,6 +772,7 @@
   // ------------------------------------------------------------------ drag reorder
   let dragId = null;
   let exportMode = false;   // 导出整片: next submit joins the main-line versions, renders nothing
+  let exportRange = null;   // 导出指定范围: [from, to] segment numbers, only for that export
   let aDrag = null;   // asset being dragged: {ctx: 'pub'|'seg', sid, aid}
 
   // ------------------------------------------------------------------ status from backend
@@ -975,21 +1001,60 @@
       toast(`已插入过渡段（第 ${i + 1} 段）：开头接第 ${i} 段，结尾接第 ${i + 2} 段。两边都出片后它才出；原来两段的片不动`);
       setTimeout(() => document.querySelector(`.sq-ta[data-seg="${m.id}"]`)?.focus(), 30);
     },
-    async exportFilm() {
+    async exportRangeFilm() {
+      const n = P.segs.length;
+      const ans = prompt(`导出第几段到第几段？（共 ${n} 段，例如 2-4；只写一个数字就是只导出那一段）`, n > 1 ? `1-${n}` : '1');
+      if (ans == null) return;
+      const m = String(ans).trim().match(/^(\d+)\s*(?:[-–~\u81f3\u5230]\s*(\d+))?$/);
+      if (!m) return toast('没看懂范围，写成 2-4 这样');
+      const a = Math.max(1, Math.min(n, +m[1])), b = Math.max(1, Math.min(n, +(m[2] || m[1])));
+      exportRange = [Math.min(a, b), Math.max(a, b)];
+      return api.exportFilm(true);
+    },
+    async exportFilm(keepRange) {
+      if (!keepRange) exportRange = null;
       if (live?.running) return toast('正在出片，等这次跑完再导出整片');
       const have = P.segs.filter(s => s.out);
       if (!have.length) return toast('还没有任何一段出过片，没法导出整片');
       const notes = [];
       P.segs.forEach((s, i) => {
+        if (exportRange && (i + 1 < exportRange[0] || i + 1 > exportRange[1])) return;
         if (!s.out) notes.push(`第 ${i + 1} 段还没出过片，不进整片`);
         else if (chainStale(s, i)) notes.push(`第 ${i + 1} 段是接着上一段旧版本出的，接缝可能对不上`);
         else if (s.lastSig && s.lastSig !== sigOf(s)) notes.push(`第 ${i + 1} 段改过参数还没重跑，会用上次的成片`);
       });
       if (notes.length && !confirm('导出整片（用每段当前的主线版本，不重跑）：\n\n' + notes.join('\n') + '\n\n继续导出？')) return;
       exportMode = true;
-      try { await submitGeneration(); } finally { exportMode = false; }
+      try { await submitGeneration(); } finally { exportMode = false; exportRange = null; }
     },
     viewTake(id, key) { viewTake[id] = key; render(); },
+    // ---- 出入点 (Local): in/out per version; the raw clip is never touched
+    async _trim(id, key, upd) {
+      const s = segById(id), t = (s?.out?.takes || []).find(x => x.key === key); if (!t) return;
+      if (live?.running) return toast('正在出片，等这次跑完再改出入点');
+      const body = { project_id: P.projectId, seg_id: id, key, in_f: t.in_f ?? null, out_f: t.out_f ?? null, ...upd };
+      let res;
+      try {
+        res = await apiJson('/api/seq/take/trim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      } catch (e) { return toast('改出入点失败：' + (e.message || e)); }
+      const before = effOut(t);
+      Object.assign(t, { span: res.span, span0: res.span0, in_f: res.in_f, out_f: res.out_f });
+      const i = P.segs.indexOf(s), redo = [];
+      if (key === s.out.active && effOut(t) !== before) dependents(i).forEach(j => { if (contFwd(j)) { P.segs[j].run = true; redo.push(j + 1); } });
+      save(); render(); refreshStatus();
+      toast(`第 ${i + 1} 段 #${t.n}：成片用 ${(res.span[0] / 24).toFixed(2)}s–${(res.span[1] / 24).toFixed(2)}s` + (redo.length ? `；接着它的第 ${redo.join('、')} 段已勾上运行，点生成会从新出点重新接` : ''));
+    },
+    _playFrame(id, t) {
+      const v = document.querySelector(`video[data-seqvid="${id}"]`);
+      return (t.span || t.span0)[0] + Math.round((v?.currentTime || 0) * 24);
+    },
+    trimIn(id, key) { const t = (segById(id)?.out?.takes || []).find(x => x.key === key); if (t) SeqUI._trim(id, key, { in_f: SeqUI._playFrame(id, t) }); },
+    trimOut(id, key) { const t = (segById(id)?.out?.takes || []).find(x => x.key === key); if (t) SeqUI._trim(id, key, { out_f: SeqUI._playFrame(id, t) }); },
+    trimDrop(id, key) {  // Geiru Drop: the end went wrong, continue 17 frames earlier
+      const t = (segById(id)?.out?.takes || []).find(x => x.key === key); if (!t) return;
+      SeqUI._trim(id, key, { out_f: (t.span || t.span0)[1] - 17 });
+    },
+    trimClear(id, key) { SeqUI._trim(id, key, { in_f: null, out_f: null }); },
     async pickTake(id, key) {
       const s = segById(id); if (!s || !s.out) return;
       if (live?.running) return toast('正在出片，等这次跑完再切换版本');
@@ -1102,7 +1167,7 @@
       document.querySelector('.sq-menu')?.remove();
       const m = document.createElement('div');
       m.className = 'sq-menu';
-      m.innerHTML = `<div data-a="film" title="把每段当前的主线版本拼成整片（接缝调色 + 补帧），不重跑任何段">导出整片</div><div class="sq-menu-sep"></div><div data-a="pexp" title="工程 + 所有用到的图片、视频、音频打成一个 zip，换电脑或发给别人都能直接导入">导出工程包（含素材 .zip）</div><div data-a="pimp">导入工程包 (.zip)</div><div class="sq-menu-sep"></div><div data-a="exp" title="只有段落和参数，素材还指向这台电脑上的文件">只导出工程 JSON（不含素材）</div><div data-a="imp">导入工程 / 故事板 JSON</div><div data-a="expand">全部展开</div><div data-a="fold">全部折叠</div><div data-a="new">新建空工程</div>`;
+      m.innerHTML = `<div data-a="film" title="把每段当前的主线版本拼成整片（接缝调色 + 补帧），不重跑任何段">导出整片</div><div data-a="filmr" title="只把其中几段（例如第 2–4 段）拼起来导出">导出指定范围…</div><div class="sq-menu-sep"></div><div data-a="pexp" title="工程 + 所有用到的图片、视频、音频打成一个 zip，换电脑或发给别人都能直接导入">导出工程包（含素材 .zip）</div><div data-a="pimp">导入工程包 (.zip)</div><div class="sq-menu-sep"></div><div data-a="exp" title="只有段落和参数，素材还指向这台电脑上的文件">只导出工程 JSON（不含素材）</div><div data-a="imp">导入工程 / 故事板 JSON</div><div data-a="expand">全部展开</div><div data-a="fold">全部折叠</div><div data-a="new">新建空工程</div>`;
       const r = e.target.getBoundingClientRect();
       m.style.left = Math.max(8, r.right - 250) + 'px'; m.style.top = (r.bottom + 4) + 'px';
       document.body.appendChild(m);
@@ -1111,6 +1176,7 @@
       m.addEventListener('click', async (ev) => {
         const a = ev.target.dataset.a;
         if (a === 'film') { off(); api.exportFilm(); return; }
+        if (a === 'filmr') { off(); api.exportRangeFilm(); return; }
         if (a === 'pexp') { off(); api.exportPack(); return; }
         if (a === 'pimp') { off(); api.importPack(); return; }
         if (a === 'exp') {
@@ -1254,7 +1320,7 @@
       ui.segs.forEach(s => { delete s.out; });
       const cl = P.pub.contLora;
       return { project_id: P.projectId, project_name: P.name, keep_tail: !!P.keepTail,
-        cont_lora: cl && cl.file ? { file: cl.file, strength: Number(cl.strength ?? 0.5) } : null, seam_color: P.seamColor !== false, seam_bridge: P.seamBridge !== false, segments: segs, ui, export_film: film };
+        cont_lora: cl && cl.file ? { file: cl.file, strength: Number(cl.strength ?? 0.5) } : null, seam_color: P.seamColor !== false, seam_bridge: P.seamBridge !== false, segments: segs, ui, export_film: film, export_range: film && exportRange ? exportRange : null };
     },
     /** Gallery「复用参数」: restore a 多段 run exactly, or turn an old single-mode / storyboard task into segments. */
     fromParams(p) {

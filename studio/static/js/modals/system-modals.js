@@ -1183,7 +1183,7 @@ export function syncUpdateMetaFromStatus() {
     store.updateInfo = {
       ok: null,
       status: 'idle',
-      current_version: u.current_version || store.appStatus.version || '0.5.1',
+      current_version: u.current_version || store.appStatus.version || '',
       latest_version: '',
       update_available: false,
       git_managed: !!u.git_managed,
@@ -1191,7 +1191,7 @@ export function syncUpdateMetaFromStatus() {
       pending_apply: !!u.pending_apply,
       backups: u.backups || [],
       tela_compat: u.tela_compat || null,
-      release_url: u.releases_url || 'https://github.com/panxxpan/Tela-H3-Studio/releases',
+      release_url: u.releases_url || 'https://github.com/MarsSovereign/Tela-WebUI/releases',
     };
   } else {
     store.updateInfo.current_version = u.current_version || store.updateInfo.current_version;
@@ -1211,8 +1211,8 @@ export function syncUpdateMetaFromStatus() {
     const r = u.unseen_result;
     if (r.ok) {
       toast(r.action === 'rollback'
-        ? `已成功回滚至 Tela Studio v${r.to_version}`
-        : `已成功更新至 Tela Studio v${r.to_version}`);
+        ? `已成功回滚至 Tela WebUI ${r.to_version}`
+        : `已成功更新至 Tela WebUI ${r.to_version}`);
     } else if (r.error) {
       toast(r.error);
     }
@@ -1235,7 +1235,7 @@ export function openUpdateModal() { openModal('updateModal'); }
 export function renderUpdateModal() {
   const info = store.updateInfo || {};
   const localMeta = store.appStatus?.update || {};
-  const curVer = info.current_version || localMeta.current_version || store.appStatus?.version || '0.5.1';
+  const curVer = info.current_version || localMeta.current_version || store.appStatus?.version || '';
   const latVer = info.latest_version || '';
   const avail = !!info.update_available;
   const skipped = !!info.skipped;
@@ -1243,8 +1243,8 @@ export function renderUpdateModal() {
   const supervised = !!(info.supervised ?? localMeta.supervised);
   const pendingApply = !!(info.pending_apply ?? localMeta.pending_apply);
 
-  document.getElementById('updCurVer').textContent = 'v' + curVer;
-  document.getElementById('updLatVer').textContent = latVer ? ('v' + latVer) : (store.updateChecking ? '...' : '--');
+  document.getElementById('updCurVer').textContent = curVer || '--';
+  document.getElementById('updLatVer').textContent = latVer ? latVer : (store.updateChecking ? '...' : '--');
   document.getElementById('updCheckTime').textContent = info.checked_at ? `上次检查 ${info.checked_at}` : '';
 
   const studioCard = document.getElementById('updStudioCard');
@@ -1255,7 +1255,7 @@ export function renderUpdateModal() {
   if (store.updateChecking) {
     badge.className = 'badge b-blue';
     badge.textContent = '检查中';
-    summary.textContent = '正在向 GitHub 查询最新正式版与官方 SHA-256 校验值...';
+    summary.textContent = '正在向 GitHub 查询 Tela WebUI 的最新发布...';
   } else if (info.ok === false) {
     studioCard.classList.add('warn');
     badge.className = 'badge b-amber';
@@ -1270,17 +1270,18 @@ export function renderUpdateModal() {
     } else {
       const sz = info.asset_size ? `（约 ${(info.asset_size / 1024).toFixed(0)} KB` : '（';
       const shaHint = info.expected_sha256 ? ` · SHA-256 ${info.expected_sha256.slice(0, 10)}…）` : '）';
-      summary.textContent = `检测到新版本 Tela Studio v${latVer} ${sz}${shaHint}，可一键校验下载并自动重启生效。`;
+      summary.textContent = info.can_self_update ? `检测到新版本 Tela WebUI ${latVer} ${sz}${shaHint}，可一键校验下载并自动重启生效。`
+        : (gitManaged ? `有新版本 Tela WebUI ${latVer}（${info.published_at ? info.published_at.slice(0, 10) : ''}）。在程序目录运行 git pull 即可更新。` : `有新版本 Tela WebUI ${latVer}（${info.published_at ? info.published_at.slice(0, 10) : ''}）。点「前往 GitHub Releases」查看更新内容并下载。`);  // Local
     }
   } else if (info.ok === true) {
     studioCard.classList.add('ok');
     badge.className = 'badge b-green';
     badge.textContent = '已是最新版本';
-    summary.textContent = `当前 Tela Studio v${curVer} 已是最新正式版本。`;
+    summary.textContent = `当前 Tela WebUI ${curVer} 已是最新版本。`;
   } else {
     badge.className = 'badge';
     badge.textContent = '尚未检查';
-    summary.textContent = '点击「立即检查」可向 GitHub 获取最新正式版与校验信息。';
+    summary.textContent = '点击「立即检查」向 GitHub 查询 Tela WebUI 的最新发布。';
   }
 
   const notesWrap = document.getElementById('updNotesWrap');
@@ -1294,7 +1295,7 @@ export function renderUpdateModal() {
   document.getElementById('btnSkipUpdate').classList.toggle('hidden', !(avail && !skipped));
   document.getElementById('btnUnskipUpdate').classList.toggle('hidden', !(avail && skipped));
   const relLink = document.getElementById('updReleaseLink');
-  if (relLink) relLink.href = info.release_url || localMeta.releases_url || 'https://github.com/panxxpan/Tela-H3-Studio/releases';
+  if (relLink) relLink.href = info.release_url || localMeta.releases_url || 'https://github.com/MarsSovereign/Tela-WebUI/releases';
 
   const tc = info.tela_compat || localMeta.tela_compat || {};
   const telaCard = document.getElementById('updTelaCard');
@@ -1354,7 +1355,7 @@ export async function checkStudioUpdate(force = false, opts = {}) {
     if (document.getElementById('updateModal')?.classList.contains('open')) renderUpdateModal();
     if (!opts.silent) {
       if (res.ok === false) toast(res.error || '暂时无法连接 GitHub');
-      else if (res.update_available) toast(`发现新版本 Tela Studio v${res.latest_version}`);
+      else if (res.update_available) toast(`发现新版本 Tela WebUI ${res.latest_version}`);
       else toast(`当前已是最新版本 v${res.current_version}`);
     }
   } catch (err) {
@@ -1431,7 +1432,7 @@ export async function triggerUpdateRestart(prepResult = null) {
   if (overlay) overlay.classList.remove('hidden');
   if (spinEl) spinEl.classList.remove('hidden');
   if (reloadBtn) reloadBtn.classList.add('hidden');
-  if (titleEl) titleEl.textContent = `正在应用更新${targetVer}并重启 Tela Studio...`;
+  if (titleEl) titleEl.textContent = `正在应用更新${targetVer}并重启 Tela WebUI...`;
   if (descEl) descEl.textContent = '请勿关闭黑色终端窗口，新版本就绪后页面将自动刷新。';
 
   try {
@@ -1439,7 +1440,7 @@ export async function triggerUpdateRestart(prepResult = null) {
     if (!res.supervised) {
       if (spinEl) spinEl.classList.add('hidden');
       if (titleEl) titleEl.textContent = '更新文件已安装完成';
-      if (descEl) descEl.textContent = res.message || '请在终端重新启动 Tela Studio 后点击下方刷新页面。';
+      if (descEl) descEl.textContent = res.message || '请在终端重新启动 Tela WebUI 后点击下方刷新页面。';
       if (reloadBtn) reloadBtn.classList.remove('hidden');
       return;
     }

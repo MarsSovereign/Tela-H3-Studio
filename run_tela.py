@@ -103,9 +103,9 @@ def _run_supervisor(extra_args: list[str]) -> int:
             restart_timestamps = [t for t in restart_timestamps if now - t < 60.0]
             restart_timestamps.append(now)
             if len(restart_timestamps) > 3:
-                print("[Tela Studio] Too many update restarts within 60s; aborting supervisor loop.", file=sys.stderr)
+                print("[Tela WebUI] Too many update restarts within 60s; aborting supervisor loop.", file=sys.stderr)
                 return 1
-            print("\n[Tela Studio] Applying verified update and restarting service...")
+            print("\n[Tela WebUI] Applying verified update and restarting service...")
             _apply_staged_update()
             first_launch = False
             time.sleep(0.4)

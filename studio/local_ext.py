@@ -518,6 +518,54 @@ def ideogram_magic_prompt(prompt: str, images: list[str], size: str) -> str:
 
 
 
+# Our own identity: this is Tela WebUI, released as `webui-YYYY.MM.DD[.N]` tags on our GitHub repo. Bump
+# WEBUI_VERSION to the tag being published, in the same commit as the release (STUDIO_VERSION stays the upstream
+# base 0.5.1: the updater's package checks and old configs still read it).
+WEBUI_NAME = "Tela WebUI"
+WEBUI_VERSION = "2026.12.17"
+WEBUI_REPO = "MarsSovereign/Tela-WebUI"
+WEBUI_RELEASES_URL = f"https://github.com/{WEBUI_REPO}/releases"
+_WEBUI_CHECK: dict = {}
+
+
+def _webui_ver_tuple(v: str) -> tuple:
+    import re
+    return tuple(int(x) for x in re.findall(r"\d+", str(v or "").replace("webui-", "")))
+
+
+def webui_update_check(best_tela: str, min_tela: str, force: bool = False, timeout: float = 8.0) -> dict:
+    """Ask our own GitHub repo for its latest release (cached for an hour unless forced). Nothing is downloaded:
+    a newer release is only reported, with a link to its page."""
+    import datetime
+    import json
+    import time
+    import urllib.request
+    if not force and _WEBUI_CHECK and time.time() - _WEBUI_CHECK.get("_t", 0) < 3600:
+        return {k: v for k, v in _WEBUI_CHECK.items() if k != "_t"}
+    res = frozen_update_check(WEBUI_VERSION, best_tela, min_tela)
+    res.update(releases_url=WEBUI_RELEASES_URL, release_url=WEBUI_RELEASES_URL)
+    try:
+        req = urllib.request.Request(f"https://api.github.com/repos/{WEBUI_REPO}/releases/latest",
+                                     headers={"User-Agent": "Tela-WebUI", "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        latest = str(data.get("tag_name") or "").replace("webui-", "")
+        newer = bool(latest) and _webui_ver_tuple(latest) > _webui_ver_tuple(WEBUI_VERSION)
+        res.update(latest_version=latest or WEBUI_VERSION, update_available=newer,
+                   status="update_available" if newer else "up_to_date",
+                   release_url=str(data.get("html_url") or WEBUI_RELEASES_URL),
+                   published_at=str(data.get("published_at") or ""),
+                   release_notes=str(data.get("body") or "")[:4000] if newer else "")
+    except Exception as exc:  # noqa: BLE001 — offline is a normal state, not an error page
+        res.update(ok=False, status="error", latest_version="",
+                   error=f"暂时连不上 GitHub（{type(exc).__name__}），可以直接打开发布页查看：{WEBUI_RELEASES_URL}")
+    res["checked_at"] = datetime.datetime.now().isoformat(timespec="seconds")
+    if res.get("ok"):
+        _WEBUI_CHECK.clear()
+        _WEBUI_CHECK.update(res, _t=time.time())
+    return res
+
+
 def frozen_update_check(current_version: str, best_tela: str, min_tela: str) -> dict:
     """Local: this copy is an independent fork of upstream Studio v0.5.1, so the update check never
     contacts upstream and always reports "up to date" (tela itself is still checked by the caller)."""
@@ -947,6 +995,10 @@ def with_preview_scale(cmd: list[str]) -> list[str]:
 
 __all__ = [
     "is_upscale_only",
+    "WEBUI_NAME",
+    "WEBUI_VERSION",
+    "WEBUI_RELEASES_URL",
+    "webui_update_check",
     "outpaint_prepare",
     "outpaint_stitch",
     "box_edit_prepare",

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Tela Studio v0.5.1 — Visual Workbench & Production Backend for sfumato-ai/tela."""
+"""Tela WebUI (fork of Tela Studio v0.5.1) — Visual Workbench & Production Backend for sfumato-ai/tela."""
 
 from __future__ import annotations
 
@@ -108,7 +108,7 @@ register_runtime_singletons(
     QUEUE_CTRL=QUEUE_CTRL,
     MCP_SERVER=MCP_SERVER,
 )
-app = FastAPI(title="Tela Studio", version=STUDIO_VERSION)
+app = FastAPI(title="Tela WebUI", version=STUDIO_VERSION)
 app.mount("/outputs", StaticFiles(directory=str(OUTPUT_DIR)), name="outputs")
 mimetypes.init()
 for _ext, _mime in (
@@ -209,7 +209,7 @@ def main() -> None:
     cfg = load_config()
     mcp_st = _sync_mcp_server_from_config(cfg) if cfg.get("mcp_lan_enabled") else None
     print("\n========================================================")
-    print(f"  Tela Studio v{STUDIO_VERSION} {message('console.started')} / {message('console.started', 'en')}: {url}")
+    print(f"  Tela WebUI {WEBUI_VERSION} {message('console.started')} / {message('console.started', 'en')}: {url}")
     if mcp_st and mcp_st.get("running"):
         for lu in (mcp_st.get("lan_urls") or [mcp_st.get("local_url")]):
             print(f"  [LAN MCP] {lu} (Bearer Token Auth)")

@@ -163,7 +163,7 @@ def _build_update_local_meta(cfg: dict[str, Any], doctor: dict[str, Any] | None 
         best_tela_version=best_tela_eff,
     )
     return {
-        "current_version": studio_ver,
+        "current_version": _lx.WEBUI_VERSION,  # Local
         "git_managed": git_managed,
         "supervised": supervised,
         "pending_apply": pending_apply,
@@ -173,7 +173,7 @@ def _build_update_local_meta(cfg: dict[str, Any], doctor: dict[str, Any] | None 
         "backups": list_backups(root_dir),
         "unseen_result": unseen_res,
         "tela_compat": tela_compat,
-        "releases_url": GITHUB_RELEASES_URL,
+        "releases_url": _lx.WEBUI_RELEASES_URL,  # Local
         "tela_releases_url": TELA_RELEASES_URL,
     }
 
@@ -208,7 +208,7 @@ def _enrich_update_check_response(
         min_tela = rec_tela
         best_tela = best_tela_const
 
-    res["current_version"] = studio_ver
+    res["current_version"] = _lx.WEBUI_VERSION  # Local: Tela WebUI release
     res["git_managed"] = git_managed
     res["supervised"] = supervised
     res["skipped"] = bool(update_avail and skipped_ver and latest_ver == skipped_ver)
@@ -1198,7 +1198,7 @@ def _build_mcp_bridge() -> McpBridge:
 
         cfg = app_attr("load_config", load_config)()
         if not cfg.get("models_dir"):
-            raise RuntimeError("请先在宿主机 Tela Studio 配置模型目录")
+            raise RuntimeError("请先在宿主机 Tela WebUI 配置模型目录")
         doc = app_attr("_get_doc_for_enqueue", _get_doc_for_enqueue)(cfg)
         refs = [_resolve_id(mid) for mid in (args.get("ref_media_ids") or [])[:9]]
         canvas_p = _resolve_id(str(args["canvas_media_id"])) if args.get("canvas_media_id") else ""
@@ -1244,7 +1244,7 @@ def _build_mcp_bridge() -> McpBridge:
 
         cfg = app_attr("load_config", load_config)()
         if not cfg.get("models_dir"):
-            raise RuntimeError("请先在宿主机 Tela Studio 配置模型目录")
+            raise RuntimeError("请先在宿主机 Tela WebUI 配置模型目录")
         doc = app_attr("_get_doc_for_enqueue", _get_doc_for_enqueue)(cfg)
         submode_raw = str(args.get("submode") or "single").strip().lower()
         submode = "standard" if submode_raw == "single" else submode_raw
@@ -1302,7 +1302,7 @@ def _build_mcp_bridge() -> McpBridge:
 
         cfg = app_attr("load_config", load_config)()
         if not cfg.get("models_dir"):
-            raise RuntimeError("请先在宿主机 Tela Studio 配置模型目录")
+            raise RuntimeError("请先在宿主机 Tela WebUI 配置模型目录")
         doc = app_attr("_get_doc_for_enqueue", _get_doc_for_enqueue)(cfg)
         role_p = _resolve_id(str(args["role_media_id"])) if str(args.get("role_media_id") or "").strip() else ""
         vid_p = _resolve_id(str(args.get("video_media_id") or ""))
@@ -1773,8 +1773,8 @@ def check_update_service(force: bool = False) -> dict[str, Any]:
     enrich_fn = app_attr("_enrich_update_check_response", _enrich_update_check_response)
 
     cfg = app_attr("load_config", load_config)()
-    # Local: independent fork of upstream v0.5.1 — never look for or offer upstream Studio releases
-    return enrich_fn(_lx.frozen_update_check(studio_ver, best_tela, rec_tela), cfg)
+    # Local: Tela WebUI checks its own GitHub releases, never upstream Studio's
+    return enrich_fn(_lx.webui_update_check(best_tela, rec_tela, force=force), cfg)
     mirror = str(cfg.get("update_mirror") or "")
     if not force:
         cached = load_cached_check(root_dir)
@@ -1812,7 +1812,7 @@ def prepare_studio_update_service(req: UpdatePrepareReq | None = None) -> dict[s
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     tasks.start_task(
         "update",
-        "下载并校验 Tela Studio 新版本",
+        "下载并校验 Tela WebUI 新版本",
         app_attr("_worker_prepare_studio_update", _worker_prepare_studio_update),
         mirror_override,
     )
@@ -1891,7 +1891,7 @@ def restart_studio_update_service() -> dict[str, Any]:
             "ok": True,
             "restarting": True,
             "supervised": True,
-            "message": "正在应用更新并重启 Tela Studio，页面将自动刷新...",
+            "message": "正在应用更新并重启 Tela WebUI，页面将自动刷新...",
         }
 
     res = apply_pending_update(root_dir, skip_pip=False)
@@ -1904,7 +1904,7 @@ def restart_studio_update_service() -> dict[str, Any]:
         "supervised": False,
         "applied": True,
         "to_version": res.get("to_version") or "",
-        "message": "更新已安装完成，请重新启动 Tela Studio 后刷新页面。",
+        "message": "更新已安装完成，请重新启动 Tela WebUI 后刷新页面。",
     }
 
 

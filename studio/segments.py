@@ -1343,7 +1343,7 @@ def export_pack(ui: dict[str, Any], out_dir: Path) -> dict[str, Any]:
         if str(s.get("prompt") or "").strip():
             texts[f"{folder}/prompt.txt"] = str(s["prompt"])
     name = safe_id(data.get("name") or data.get("projectId") or "seq")
-    meta = {"format": PACK_FORMAT, "formatVersion": PACK_VERSION, "app": "Tela Studio 多段",
+    meta = {"format": PACK_FORMAT, "formatVersion": PACK_VERSION, "app": "Tela WebUI 多段",
             "created": datetime.datetime.now().isoformat(timespec="seconds"), "name": data.get("name") or "",
             "segments": len(segs), "files": len(files), "missing": missing}
     out_dir.mkdir(parents=True, exist_ok=True)

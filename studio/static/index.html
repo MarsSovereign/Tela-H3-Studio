@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
 <link rel="alternate icon" href="/favicon.ico" />
-<title>Tela Studio v0.5.1</title>
+<title>Tela WebUI</title>
 <script data-theme-init>
 (() => {
   try {
@@ -86,7 +86,7 @@
 <header class="topbar">
   <div class="top-l">
     <div class="logo">T</div>
-    <span class="brand">Tela Studio <button type="button" class="ver-tag mono" id="verTag" title="检查版本更新与最佳兼容 Tela 引擎" onclick="openModal('updateModal')">v0.5.1</button></span>
+    <span class="brand">Tela WebUI <button type="button" class="ver-tag mono" id="verTag" title="检查版本更新与最佳兼容 Tela 引擎" onclick="openModal('updateModal')"></button></span>
     <button type="button" class="upd-pill hidden" id="topUpdPill" title="查看新版本更新详情" onclick="openModal('updateModal')"></button>
     <div class="language-switch" role="group" aria-label="Language / 语言" data-i18n-skip>
       <button type="button" data-language="zh-CN" lang="zh-CN" title="简体中文" aria-pressed="true" onclick="I18n.setLanguage('zh-CN')">简体</button>
@@ -3377,7 +3377,7 @@
         <div class="cfg-section">
           <div class="lbl" style="margin:0;"><span>软件自动更新设置</span></div>
           <div class="sw-row">
-            <span>启动时自动检查 Tela Studio 新版本</span>
+            <span>启动时自动检查 Tela WebUI 新版本</span>
             <label class="sw"><input type="checkbox" id="cfgAutoCheckUpdate" checked /><span class="sw-bg"></span></label>
           </div>
           <div>
@@ -3495,17 +3495,17 @@
       <div class="upd-card" id="updStudioCard">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
           <div style="display:flex;align-items:center;gap:8px;">
-            <strong style="font-size:13.5px;">Tela Studio 本体</strong>
+            <strong style="font-size:13.5px;">Tela WebUI 本体</strong>
             <span class="badge" id="updStatusBadge">准备检查</span>
           </div>
           <button type="button" class="btn btn-sm" id="btnCheckUpdate" onclick="checkStudioUpdate(true)">立即检查</button>
         </div>
         <div class="upd-ver-row">
-          <span>当前版本 <code class="mono" id="updCurVer" data-i18n-skip>v0.4.1</code></span>
+          <span>当前版本 <code class="mono" id="updCurVer" data-i18n-skip>--</code></span>
           <span>最新版本 <code class="mono" id="updLatVer" data-i18n-skip>--</code></span>
           <span class="sub mono" id="updCheckTime"></span>
         </div>
-        <div style="font-size:12.5px;line-height:1.5;color:var(--ink-2);" id="updSummaryTxt">点击「立即检查」可向 GitHub 获取最新正式版与校验信息。</div>
+        <div style="font-size:12.5px;line-height:1.5;color:var(--ink-2);" id="updSummaryTxt">点击「立即检查」向 GitHub 查询 Tela WebUI 的最新发布。</div>
         <div class="hidden" id="updNotesWrap" style="display:flex;flex-direction:column;gap:5px;">
           <div class="lbl" style="margin:0;"><span>版本更新日志</span></div>
           <pre class="upd-notes" id="updNotesBox" data-i18n-skip></pre>
@@ -3515,9 +3515,9 @@
           <button type="button" class="btn btn-sm hidden" id="btnApplyPending" style="background:var(--blue);color:#fff;border:none;padding:6px 14px;" onclick="triggerUpdateRestart()">应用已就绪更新并重启</button>
           <button type="button" class="btn btn-sm hidden" id="btnSkipUpdate" onclick="skipStudioUpdate()">跳过此版本</button>
           <button type="button" class="btn btn-sm hidden" id="btnUnskipUpdate" onclick="unskipStudioUpdate()">恢复提醒</button>
-          <a class="btn btn-sm" id="updReleaseLink" href="https://github.com/panxxpan/Tela-H3-Studio/releases" target="_blank" rel="noopener">前往 GitHub Releases ↗</a>
+          <a class="btn btn-sm" id="updReleaseLink" href="https://github.com/MarsSovereign/Tela-WebUI/releases" target="_blank" rel="noopener">前往 GitHub Releases ↗</a>
         </div>
-        <div class="sub" style="line-height:1.45;">安全机制：下载后强制校验 SHA-256 与文件路径白名单，并自动备份旧版，绝不触碰 studio_config.json、bin/、presets/ 与 outputs/。</div>
+        <div class="sub" style="line-height:1.45;">这里只查询，不会自动下载。更新方法：用 git 装的在程序目录运行 <code>git pull</code>；否则到 GitHub Releases 下载新版覆盖，studio_config.json、bin/、presets/、outputs/ 不用动。</div><!-- Local -->
       </div>
 
       <div class="upd-card" id="updTelaCard">
@@ -3700,7 +3700,7 @@
 <div class="restart-overlay hidden" id="restartOverlay">
   <div class="restart-card">
     <div class="spinner" id="restartSpin" style="width:28px;height:28px;border-width:3px;"></div>
-    <strong style="font-size:15.5px;" id="restartTitle">正在应用更新并重启 Tela Studio...</strong>
+    <strong style="font-size:15.5px;" id="restartTitle">正在应用更新并重启 Tela WebUI...</strong>
     <div class="sub" style="font-size:12.5px;line-height:1.6;" id="restartDesc">请勿关闭黑色终端窗口，新版本就绪后页面将自动刷新。</div>
     <button type="button" class="btn btn-blue hidden" id="btnManualReload" onclick="window.location.reload()">手动刷新页面</button>
   </div>

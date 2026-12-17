@@ -1215,7 +1215,7 @@ def get_studio_status() -> dict[str, Any]:
     elapsed_sec = tasks.elapsed_sec if tasks is not None else 0.0
 
     return {
-        "version": studio_ver,
+        "version": _lx.WEBUI_VERSION,  # Local: Tela WebUI release
         "config": safe_cfg,
         "llm_enabled": app_attr("_llm_configured", _llm_configured)(cfg),
         "video_size_map": VIDEO_SIZE_MAP,

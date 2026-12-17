@@ -507,7 +507,7 @@ def resolve_opaque_media_id(media_id: str, upload_dir: Path, output_dir: Path) -
 MCP_TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "name": "get_capabilities",
-        "description": "查询当前 Tela Studio 算力节点的脱敏硬件能力、可用模型列表与渲染队列计数。",
+        "description": "查询当前 Tela WebUI 算力节点的脱敏硬件能力、可用模型列表与渲染队列计数。",
         "inputSchema": {
             "type": "object",
             "properties": {},
@@ -1356,7 +1356,7 @@ def create_mcp_app(
 ) -> FastAPI:
     """Create the isolated, security-hardened LAN MCP FastAPI application."""
     mcp_app = FastAPI(
-        title="Tela Studio LAN MCP",
+        title="Tela WebUI LAN MCP",
         docs_url=None,
         redoc_url=None,
         openapi_url=None,

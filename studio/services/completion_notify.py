@@ -26,7 +26,7 @@ from studio.core.config_store import load_config
 from studio.core.context import STUDIO_DIR, app_attr
 
 DEFAULT_WINDOWS_AUMID = "TelaStudio.Desktop"
-DEFAULT_WINDOWS_APP_NAME = "Tela Studio"
+DEFAULT_WINDOWS_APP_NAME = "Tela WebUI"
 _FALLBACK_POWERSHELL_AUMID = (
     r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
 )
@@ -752,7 +752,7 @@ class CompletionNotifyController:
                 sound_ok = (_default_sound_path().is_file() if self._sound_path is None else self._sound_path.is_file())
 
         if k in ("desktop", "both"):
-            test_title = "Tela Studio 通知测试"
+            test_title = "Tela WebUI 通知测试"
             test_lines = ["任务队列全部完成后，将在此提示成功、失败数量与总耗时。"]
             toast_silent = True if k == "both" else want_sound_cfg
             desktop_ok, err = self._dispatch_native_toast(test_title, test_lines, silent=toast_silent)

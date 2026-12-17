@@ -396,7 +396,7 @@ class TaskManager:
             studio_ver = app_attr("STUDIO_VERSION", STUDIO_VERSION)
             debug_log_file = app_attr("DEBUG_LOG_FILE", DEBUG_LOG_FILE)
             try:
-                header = f"=== Tela Studio v{studio_ver} Debug Log ({datetime.datetime.now().isoformat()}) ===\n"
+                header = f"=== Tela WebUI Debug Log ({datetime.datetime.now().isoformat()}) ===\n"
                 if preserve_debug_log and debug_log_file.is_file():
                     with open(debug_log_file, "a", encoding="utf-8") as lf:
                         lf.write(f"\n=== Queue Task: {title} ({datetime.datetime.now().isoformat()}) ===\n")

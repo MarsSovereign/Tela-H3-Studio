@@ -12,10 +12,10 @@ function _mirrorNumInput(id, val) {
 
 // Local: a saved recipe is a full snapshot of the Pro video fields and comes back exactly as saved,
 // with no rule-based "correction" (upstream only stored a few fields and re-derived the rest by its rules).
-const RECIPE_SNAPSHOT_FIELDS = ['pvCkpt', 'pvDitQuant', 'pvLoraMode', 'pvLora', 'pvLoraStr', 'pvLora2', 'pvLora2Str',
+const RECIPE_SNAPSHOT_FIELDS = ['pvCkpt', 'pvDitQuant', 'pvLoraMode', 'pvLora', 'pvLoraStr', 'pvLora2', 'pvLora2Str', 'pvLoraOn', 'pvLora2On',
   'pvDwd', 'pvTextEnc', 'pvSampler', 'pvSteps', 'pvCfg', 'pvNeg', 'pvShift', 'pvKnots', 'pvScheduler', 'pvSpark', 'pvTau', 'pvWarm',
   'pvMinRows', 'pvStepCache', 'pvWinMode', 'pvWinF', 'pvWinO', 'pvWinBlend', 'pvWinRope', 'pvAttnQuant', 'pvVaeDec',
-  'pvVaeEnc', 'pvCudaGraph', 'pvRefCache', 'pvDenoise', 'pvDiffDiff', 'pvPixFmt', 'pvCrf', 'pvFacefix', 'pvKeepRaw',
+  'pvVaeEnc', 'pvCudaGraph', 'pvSpectral', 'pvRefCache', 'pvDenoise', 'pvDiffDiff', 'pvPixFmt', 'pvCrf', 'pvFacefix', 'pvKeepRaw',
   'pvExtra', 'pvUpToggle', 'pvUpscaler', 'pvUpScale', 'pvUpQuant', 'pvUpDetail', 'pvUpInterval', 'pvUpColorFix', 'pvUpTile'];
 
 function snapshotRecipeFields() {
@@ -51,6 +51,7 @@ function restoreRecipeFields(fields) {
   if ('pvLora' in fields) syncVidField('lora', fields.pvLora, { skipAlign: true });
   if ('pvLoraStr' in fields) syncVidField('loraStr', fields.pvLoraStr);
   put();
+  ['pvLoraOn', 'pvLora2On'].forEach(id => { if (id in fields) telaSetLoraSwitch(id, !!fields[id]); });  // Local: LoRA switches
   if (fields.__extraLoras) {
     try { state.video.extraLoras = JSON.parse(fields.__extraLoras); } catch { state.video.extraLoras = []; }
   }
@@ -222,11 +223,13 @@ function renderBeginnerLoras(fam, skipBox = null) {
     box.innerHTML = '';
     list.forEach((it, i) => {
       const row = document.createElement('div');
-      row.className = 'xlora-row';
-      row.innerHTML = `<select>${html}</select>` +
+      row.className = 'xlora-row' + (it.enabled === false ? ' lora-off' : '');
+      row.innerHTML = `<label class="lsw" title="${esc(I18n.text('本次生成用不用这个 LoRA'))}"><input type="checkbox"${it.enabled === false ? '' : ' checked'} /><i></i></label>` +
+        `<select>${html}</select>` +
         `<input type="number" class="mono" step="0.05" min="0" max="2" title="${esc(I18n.text('LoRA 强度'))}" />` +
         `<button type="button" class="btn btn-sm" title="${esc(I18n.text('移除'))}">×</button>`;
-      const [sel, str, del] = row.children;
+      const [sw, sel, str, del] = row.children;
+      sw.querySelector('input').addEventListener('change', e => { it.enabled = e.target.checked; beginnerLorasChanged(fam, null); });
       if (it.file && ![...sel.options].some(o => o.value === it.file)) {
         sel.insertAdjacentHTML('beforeend', `<option value="${esc(it.file)}" data-i18n-skip>${esc(it.file)}</option>`);
       }
@@ -868,4 +871,45 @@ document.addEventListener('DOMContentLoaded', () => {
   setInterval(() => document.querySelectorAll('.dlg-hl-ta').forEach(ta => {
     if (ta.offsetParent && ta._dlgLast !== ta.value) ta._dlgPaint?.();
   }), 600);
+});
+
+
+// ------------------------------------------------------------------ Local: LoRA on/off switches
+// Beginner and Pro show the same LoRA, so their switches mirror each other. Off = kept in the params
+// (reuse / reload bring it back) but not rendered (backend: local_ext.apply_lora_switches).
+const LORA_SWITCH_MIRROR = { pvLoraOn: 'bVidLoraOn', bVidLoraOn: 'pvLoraOn', psLoraOn: 'bSwapLoraOn', bSwapLoraOn: 'psLoraOn',
+  piLoraOn: 'bImgLoraOn', bImgLoraOn: 'piLoraOn' };
+const LORA_SWITCH_SELECT = { pvLoraOn: 'pvLora', bVidLoraOn: 'bVidLora', pvLora2On: 'pvLora2', psLoraOn: 'psLora',
+  bSwapLoraOn: 'bSwapLora', piLoraOn: 'piLora', bImgLoraOn: 'bImgLora' };
+
+function _loraDim(id) {
+  const sw = document.getElementById(id), sel = document.getElementById(LORA_SWITCH_SELECT[id]);
+  if (sw && sel?.parentElement) sel.parentElement.classList.toggle('lora-off', !sw.checked);
+}
+
+function telaLoraToggle(el) {
+  const other = document.getElementById(LORA_SWITCH_MIRROR[el.id]);
+  if (other && other.checked !== el.checked) other.checked = el.checked;
+  _loraDim(el.id);
+  if (other) _loraDim(other.id);
+  if (/^pv/.test(el.id) && typeof markProCustom === 'function') markProCustom();
+  if (typeof schedulePreview === 'function') schedulePreview();
+}
+
+function telaLoraOn(id) { const e = document.getElementById(id); return !e || e.checked; }
+
+function telaSetLoraSwitch(id, on) {
+  const e = document.getElementById(id);
+  if (!e) return;
+  e.checked = on !== false;
+  telaLoraToggle(e);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  setTimeout(() => Object.keys(LORA_SWITCH_SELECT).forEach(_loraDim), 1500);
+});
+
+// Local: a click anywhere else closes an opened reuse-params menu
+document.addEventListener('click', e => {
+  document.querySelectorAll('.reuse-wrap.open').forEach(w => { if (!w.contains(e.target)) w.classList.remove('open'); });
 });

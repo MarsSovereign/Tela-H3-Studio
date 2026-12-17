@@ -1146,6 +1146,8 @@ export function buildSwapTemplateText({ style, target, role, subjectLead, resolv
 // Local: mars-local.js (classic script, loaded first) defines the dialogue helper; register it like every inline handler
 const _telaInsertDialog = globalThis.telaInsertDialog;
 if (typeof _telaInsertDialog === 'function') registerActions({ telaInsertDialog: _telaInsertDialog });
+const _telaLoraToggle = globalThis.telaLoraToggle;  // Local: LoRA on/off switches
+if (typeof _telaLoraToggle === 'function') registerActions({ telaLoraToggle: _telaLoraToggle });
 
 registerActions({
   loadPromptBank,

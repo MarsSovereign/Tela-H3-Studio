@@ -74,6 +74,8 @@ class CommonGenMixin(PostUpscalerMixin):
     lora2: str = ""
     lora2_strength: float = 1.0
     extra_loras: list[dict[str, Any]] = []
+    lora_enabled: bool = True  # Local: per-LoRA on/off switches (an extra LoRA row carries "enabled": false)
+    lora2_enabled: bool = True
     plato_key: str = ""  # Local: Plato Key (UI hidden)
     audio_lock_start: float | None = None  # Local: dialogue audio lock window
     audio_lock_end: float | None = None
@@ -119,6 +121,7 @@ class VideoSwapSharedMixin(CommonGenMixin, LatentUpscalerMixin, ControlNetMixin)
     spark_warmup: float | None = None
     spark_min_rows: int | None = None
     spark_reblock_reuse: str = "on"  # on | off
+    spectral: str = "off"  # Local: tela 0.5.23 --spectral (off | on)
     step_cache: str = "off"  # off | tea | taylor | reuse | reuse+tea
     step_cache_thresh: float | None = None
     window_mode: str = "auto"  # auto | off | manual
@@ -421,6 +424,7 @@ class UpscaleReq(MigratedModel):
     batch_seed_mode: str = "random"
     gpu_limit: int | None = None
     extra_args: str = ""
+    interp_fps: int = 60  # Local: upscaler="rife" = RIFE frame interpolation to 48 / 60 fps
 
 
 class PreviewCmdReq(MigratedModel):

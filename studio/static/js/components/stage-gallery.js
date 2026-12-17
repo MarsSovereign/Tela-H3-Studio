@@ -423,7 +423,7 @@ export function renderActiveStage() {
     if (has) {
       const isVid = !/\.(png|jpe?g|webp)$/i.test(it.name || it.url || '');
       const seedTag = (it.meta?.seed != null && Number(it.meta.seed) >= 0) ? `seed=${it.meta.seed}` : '';
-      document.getElementById('stUpMeta').textContent = [it.meta?.upscaler_family || '超分', `${it.meta?.scale || 2}×`, it.meta?.size || '', seedTag, it.elapsed_text || '', it.size_mb ? `${it.size_mb}MB` : ''].filter(Boolean).join(' · ');
+      document.getElementById('stUpMeta').textContent = [it.meta?.upscaler_family || '超分', it.meta?.interp_fps ? `${it.meta.interp_fps}fps` : `${it.meta?.scale || 2}×`, it.meta?.size || '', seedTag, it.elapsed_text || '', it.size_mb ? `${it.size_mb}MB` : ''].filter(Boolean).join(' · ');
       document.getElementById('stUpDl').href = it.url;
       imgUp?.classList.toggle('hidden', isVid);
       vidUp?.classList.toggle('hidden', !isVid);
@@ -623,17 +623,26 @@ export function handoffImage(dest) {
   }
 }
 
-export function reuseActiveStageMeta() {
+export function reuseActiveStageMeta(how = 'all') {
   const p = activeStageItem?.meta?.params;
   if (!p) return toast('该作品无保存的参数元数据');
-  applyMetaParamsToWorkspace(activeStageItem.kind, p);
-  toast('已从 .meta.json 完整恢复该作品参数');
+  document.querySelectorAll('.reuse-wrap.open').forEach(w => w.classList.remove('open'));
+  // Local: 'recipe' keeps the 02 materials, prompt and the 多段 project; only models / LoRA / sampling / canvas come back
+  const recipeOnly = how === 'recipe' && activeStageItem.kind === 'video';
+  applyMetaParamsToWorkspace(activeStageItem.kind, p, { recipeOnly });
+  toast(recipeOnly ? '已复用模型与采样设置（素材、提示词和工程保持不变）' : '已从 .meta.json 完整恢复该作品参数');
+}
+
+// Local: tap/click on the reuse button opens its menu (hover opens it with a mouse)
+export function toggleReuseMenu(btn) {
+  btn?.closest('.reuse-wrap')?.classList.toggle('open');
 }
 
 /* ================= WORKSPACE PARAMETER REPLAY (WITH SCHEMA MIGRATION) ================= */
 
-export function applyMetaParamsToWorkspace(kind, rawParams) {
+export function applyMetaParamsToWorkspace(kind, rawParams, opts = {}) {
   const p = SchemaMigrator.migrateWorkspaceObject(rawParams);
+  const keepMaterials = !!opts.recipeOnly && kind === 'video';  // Local: reuse settings only
   if (!p || !['video', 'image', 'swap', 'upscale'].includes(kind)) return;
   if (task !== kind) setTask(kind);
   const _restoreUploadUrl = (pathStr) => {
@@ -651,7 +660,7 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
     if (/\.(wav|mp3|m4a|flac|ogg|aac)$/.test(low)) return 'audio';
     return 'image';
   };
-  if (p.out_name != null) syncBatchField('outName', p.out_name);
+  if (p.out_name != null && !keepMaterials) syncBatchField('outName', p.out_name);
 
   if (kind === 'upscale') {
     const prevUpPath = state.upscale.inputPath;
@@ -672,6 +681,7 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
     if (p.tile != null) syncUpscaleField('tile', p.tile);
     if (p.tile_overlap != null) syncUpscaleField('tileOverlap', p.tile_overlap);
     if (p.noise != null) syncUpscaleField('noise', p.noise);
+    if (p.interp_fps != null) syncUpscaleField('interpFps', p.interp_fps);  // Local: RIFE
     if (p.crf != null && document.getElementById('puCrf')) document.getElementById('puCrf').value = p.crf;
     _sgSetIfOpt('puPixFmt', p.pix_fmt || 'yuv420p', 'yuv420p');
     if (p.seed != null && document.getElementById('puSeed')) document.getElementById('puSeed').value = p.seed;
@@ -681,6 +691,7 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
   }
 
   if (kind === 'video') {
+   if (!keepMaterials) {  // Local: materials, prompt, RefMods, 多段 project (02) — skipped by "reuse settings only"
     const prevS = state.video.singlePath;
     state.video.singlePath = p.ref_image || '';
     state.video.singleName = _shotBaseName(p.ref_image);
@@ -759,6 +770,9 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
     state.video.refmods = _normalizeRefmodItems(p.refmods || []);
     renderRefmodLists('video');
     if (p.prompt != null) syncVidField('prompt', p.prompt);
+    if (p.audio_mode) syncVidField('audio', p.audio_mode);
+    if (p.keep_raw_prompt != null) document.getElementById('pvKeepRaw').checked = !!p.keep_raw_prompt;
+   }
     if (p.size) {
       const pair = _parseSizePairJs(p.size, 2560);
       if (pair) { state.video.customW = pair[0]; state.video.customH = pair[1]; }
@@ -770,8 +784,6 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
       if (['2.5', '3', '5', '10', '15', '20', '30', '45', '60', '90', '120'].includes(s)) onVidDurPreset('p', s);
       else { onVidDurPreset('p', 'custom'); syncVidField('seconds', p.seconds, { keepCustom: true }); }
     }
-    if (p.audio_mode) syncVidField('audio', p.audio_mode);
-    if (p.keep_raw_prompt != null) document.getElementById('pvKeepRaw').checked = !!p.keep_raw_prompt;
     if (p.prompt_neg != null) document.getElementById('pvNeg').value = p.prompt_neg;
     _sgSetIfOpt('pvCkpt', p.checkpoint || 'auto', 'auto');
     _sgSetIfOpt('pvTextEnc', p.text_encoder || '', '');
@@ -793,6 +805,8 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
       syncVidField('lora', okL ? p.lora : 'auto', { skipAlign: true });
     }
     if (p.lora_strength != null) syncVidField('loraStr', p.lora_strength);
+    globalThis.telaSetLoraSwitch?.('pvLoraOn', p.lora_enabled !== false);  // Local: LoRA switches
+    globalThis.telaSetLoraSwitch?.('pvLora2On', p.lora2_enabled !== false);
     _sgSetIfOpt('pvSampler', p.sampler || 'auto', 'auto');
     document.getElementById('pvSteps').value = p.knots ? 0 : (p.steps ?? 0);
     document.getElementById('pvKnots').value = p.knots || '';
@@ -819,6 +833,7 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
     _sgApplyChainedUpscaleParams('video', p, true);
     _sgApplyLatentUpscaleParams('video', 'pv', p);
     syncSparkReblockReuse('video', p.spark_reblock_reuse || 'on');
+    _sgSetIfOpt('pvSpectral', p.spectral || 'off', 'off');  // Local
     state.video.dials = Array.isArray(p.dials) ? p.dials.map(x => ({ ...x })) : [];
     renderDialList('video');
     syncControlField('video', 'controlnet', p.controlnet || 'off');
@@ -875,6 +890,7 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
       syncImgField('lora', okL ? p.lora : 'none');
     }
     if (p.lora_strength != null) syncImgField('loraStr', p.lora_strength);
+    globalThis.telaSetLoraSwitch?.('piLoraOn', p.lora_enabled !== false);  // Local: LoRA switch
     state.image.extraLoras = Array.isArray(p.extra_loras) ? p.extra_loras.map(x => ({ ...x })) : [];
     renderExtraLoras('image');
     if (p.steps != null) document.getElementById('piSteps').value = p.steps;
@@ -959,6 +975,7 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
     syncSwapField('lora', swOkL ? p.lora : 'auto');
   }
   if (p.lora_strength != null) syncSwapField('loraStr', p.lora_strength);
+  globalThis.telaSetLoraSwitch?.('psLoraOn', p.lora_enabled !== false);  // Local: LoRA switch
   state.swap.extraLoras = Array.isArray(p.extra_loras) ? p.extra_loras.map(x => ({ ...x })) : [];
   renderExtraLoras('swap');
   if (p.ref_tokens) document.getElementById('psRefTokens').value = p.ref_tokens;
@@ -979,6 +996,7 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
   _sgApplyChainedUpscaleParams('swap', p, true);
   _sgApplyLatentUpscaleParams('swap', 'ps', p);
   syncSparkReblockReuse('swap', p.spark_reblock_reuse || 'on');
+  _sgSetIfOpt('psSpectral', p.spectral || 'off', 'off');  // Local
   state.swap.dials = Array.isArray(p.dials) ? p.dials.map(x => ({ ...x })) : [];
   renderDialList('swap');
   syncControlField('swap', 'controlnet', p.controlnet || 'off');
@@ -1270,6 +1288,6 @@ registerActions({
   selectGalleryByName, setGalPage, renderGallery, deleteGallery, extractLastFrameToVideo,
   handoffImage, reuseActiveStageMeta, applyMetaParamsToWorkspace, toggleSwapPip,
   toggleSwapFullscreen, initSwapSeekSync, setSwapStage, updateXrayOpacity,
-  resetXrayOpacity, dragCurt, syncPlaySwap, syncResetSwap, openOutputFolder,
+  resetXrayOpacity, dragCurt, syncPlaySwap, syncResetSwap, openOutputFolder, toggleReuseMenu,
   setUpStage, upDragCurt, upTogglePlay, applyUpCompare, refreshGalleryAfterDelete,
 });

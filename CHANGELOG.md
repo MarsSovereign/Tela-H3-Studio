@@ -7,6 +7,22 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 
 ---
 
+## Unreleased
+
+### New
+- **tela 0.5.23**: recommended version; Mie-Tela runtime updated too. Fixes the Windows VRAM floor (≈13.8 GB cap on 16 GB cards) and LoRAs with full-width AdaLN keys on curve-form checkpoints.
+- **RIFE frame interpolation** on the upscale page (24 → 48 / 60 fps), results in the gallery with the before/after view.
+- **LoRA on/off switches** for main, secondary and every extra LoRA; switched-off LoRAs stay in the params.
+- **Reuse params, two ways**: settings only (media, prompt and multi-segment project untouched) or everything.
+- **`--spectral`** speed-up option (tela 0.5.23).
+- **Character swap background reference**: a "background" extra image becomes an environment-only reference in the AI prompt.
+- 多段: the custom output name is used for segment clips.
+
+### Fixed
+- Seam interpolation converts with the clip's colour matrix (BT.709 since tela 0.5.23), so redrawn frames no longer shift colour.
+- Pro card titles no longer squeeze into a vertical strip; the 多段 canvas header shows only the size.
+- The tela version hint no longer says "recommended 0.5.8".
+
 ## 2026.12.16.2
 
 > **Note for existing recipes:** with the latent upscaler on, the canvas now means the *final output* size (it used to be the stage-1 size). A recipe saved before this release renders at half the size you expect; set the canvas to the output size you want.

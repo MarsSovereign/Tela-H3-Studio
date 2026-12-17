@@ -359,6 +359,7 @@ def compile_video_plan(
     is_preview: bool = False,
 ) -> dict[str, Any]:
     """Single source of truth for Video generation (L0 -> L6 priority compiler + preview + execution)."""
+    req = _lx.apply_lora_switches(req)  # Local: LoRAs switched off in the UI are not rendered
     ctx = _build_compiler_context(cfg, doc, req)
     models_dir = ctx.models_dir
     extra_roots = ctx.extra_roots
@@ -1537,6 +1538,7 @@ def compile_video_plan(
     )
     cmd += v0521_flags_vid
     cmd += extra_tokens
+    cmd += _lx.spectral_flags(req, tela_caps_vid, cmd)  # Local: tela 0.5.23 --spectral
     if "--preview" not in cmd:
         cmd += ["--preview", _lx.preview_value(cfg)]  # Local: TAEH3 if installed, else linear (no HF auto-download)
     if submode != "shots" or is_dub:
@@ -1643,6 +1645,7 @@ def compile_swap_plan(
     is_preview: bool = False,
 ) -> dict[str, Any]:
     """Single source of truth for Video Swap (L0 -> L6 priority compiler + preview + execution)."""
+    req = _lx.apply_lora_switches(req)  # Local: LoRAs switched off in the UI are not rendered
     ctx = _build_compiler_context(cfg, doc, req)
     models_dir = ctx.models_dir
     extra_roots = ctx.extra_roots
@@ -2421,6 +2424,7 @@ def compile_swap_plan(
     )
     cmd += v0521_flags_sw
     cmd += extra_tokens
+    cmd += _lx.spectral_flags(req, tela_caps_swap, cmd)  # Local: tela 0.5.23 --spectral
     if "--preview" not in cmd:
         cmd += ["--preview", _lx.preview_value(cfg)]  # Local: TAEH3 if installed, else linear (no HF auto-download)
     cmd += ["--prompt", prompt_arg]
@@ -2518,6 +2522,7 @@ def compile_image_plan(
     is_preview: bool = False,
 ) -> dict[str, Any]:
     """Single source of truth for Still Image generation & Inpaint (L0 -> L6 priority compiler)."""
+    req = _lx.apply_lora_switches(req)  # Local: LoRAs switched off in the UI are not rendered
     ctx = _build_compiler_context(cfg, doc, req)
     models_dir = ctx.models_dir
     extra_roots = ctx.extra_roots
@@ -2885,6 +2890,19 @@ def compile_upscale_plan(
     is_preview: bool = False,
 ) -> dict[str, Any]:
     """Builds validated standalone `--upscaler` CLI plan (RelayVSR / SeedVR2) without `--checkpoint` or `--prompt`."""
+    if _lx.is_rife(req):  # Local: RIFE frame interpolation runs in ComfyUI's python, not tela
+        icmd, ierr = _lx.interp_cmd(req, cfg, out_path_str)
+        iconf: list[dict[str, Any]] = []
+        if ierr:
+            _add_conflict(iconf, cid="rife_unavailable", layer="L1", severity="error", hard=True, message=ierr)
+        fps = int(getattr(req, "interp_fps", 60) or 60)
+        return _build_compiled_plan_envelope(
+            cmd=icmd, cmd_display=_format_cmd_display(icmd),
+            effective={"upscaler": "rife", "upscaler_family": "RIFE", "scale": 1.0, "interp_fps": fps},
+            vram_plan={"level": "ok", "summary": f"RIFE 插帧 → {fps} fps（ComfyUI 的 python 运行）", "use_window": False,
+                       "commit_tight": False},
+            conflicts=iconf,
+        )
     ctx = _build_compiler_context(cfg, doc, req, gpu_limit_zero_passthrough=True)
     models_dir = ctx.models_dir
     up_extra_roots = ctx.extra_roots

@@ -696,6 +696,61 @@ def latent_split_sizes(req, target_size: str) -> tuple[str, str]:
     return f"{bw}x{bh}", f"{w}x{h}"
 
 
+_SPECTRAL_SAMPLERS = ("lcm", "euler", "piflow", "res_multistep", "dpmpp_2m")
+
+
+def spectral_flags(req, tela_caps, cmd: list[str]) -> list[str]:
+    """tela 0.5.23 `--spectral on` (coarse-to-fine DCT diffusion, ~1.1-1.2× faster). Emitted only when tela has it,
+    the user turned it on, and the effective sampler is one tela's Spectral Tracing supports (auto = tela default)."""
+    if str(getattr(req, "spectral", "off") or "off").strip().lower() != "on" or "--spectral" in cmd:
+        return []
+    if not (tela_caps or {}).get("spectral"):
+        return []
+    samp = cmd[cmd.index("--sampler") + 1].lower() if "--sampler" in cmd and cmd.index("--sampler") + 1 < len(cmd) else ""
+    if samp and samp not in _SPECTRAL_SAMPLERS:
+        return []
+    return ["--spectral", "on"]
+
+
+def apply_lora_switches(req):
+    """Local: LoRAs switched off in the UI stay in the saved params (so reuse/reload keeps them) but are left
+    out of the render: main → "none", secondary → "", extra rows with enabled=false dropped."""
+    upd = {}
+    if getattr(req, "lora_enabled", True) is False and str(getattr(req, "lora", "") or "").lower() != "none":
+        upd["lora"] = "none"
+    if getattr(req, "lora2_enabled", True) is False and getattr(req, "lora2", ""):
+        upd["lora2"] = ""
+    extras = getattr(req, "extra_loras", None)
+    if isinstance(extras, list) and any(isinstance(x, dict) and x.get("enabled") is False for x in extras):
+        upd["extra_loras"] = [x for x in extras if not (isinstance(x, dict) and x.get("enabled") is False)]
+    return req.model_copy(update=upd) if upd and hasattr(req, "model_copy") else req
+
+
+def is_rife(req) -> bool:
+    return str(getattr(req, "upscaler", "") or "").strip().lower() == "rife"
+
+
+def interp_cmd(req, cfg, out_path: str) -> tuple[list[str], str]:
+    """Local: RIFE frame-interpolation command (ComfyUI's python + studio/seq_interp.py); (cmd, error)."""
+    from studio import segments as _seg
+    from studio.core.hardware_doctor import find_tool
+    src = str(getattr(req, "input_path", "") or "").strip()
+    fps = int(getattr(req, "interp_fps", 60) or 60)
+    if fps not in (48, 60):
+        fps = 60
+    roots = [d for d in [(cfg or {}).get("models_dir"), *((cfg or {}).get("extra_models_dirs") or [])] if d]
+    py, vfi = _seg.find_rife(roots)
+    script = str(Path(__file__).with_name("seq_interp.py"))
+    ffmpeg = find_tool("ffmpeg") or "ffmpeg"
+    cmd = [py or "<ComfyUI python>", "-I", script, "--ffmpeg", ffmpeg, "--vfi", vfi or "<comfyui-frame-interpolation>",
+           "--fps", str(fps), "--crf", str(int(getattr(req, "crf", 16) or 16)), src or "<input>", out_path]
+    if not py:
+        return cmd, "没找到 ComfyUI 的 RIFE（需要 comfyui-frame-interpolation 节点和 rife426.pth）；也可以用环境变量 TELA_RIFE_PYTHON / TELA_RIFE_VFI_DIR 指定"
+    if src and not re.search(r"\.(mp4|mov|mkv|webm|avi)$", src, re.I):
+        return cmd, "插帧只能处理视频"
+    return cmd, ""
+
+
 def is_upscale_only(cmd: list[str]) -> bool:
     """A standalone/second-stage upscale run (tela render -i X --upscaler ..., no prompt): nothing worth previewing."""
     return "--upscaler" in cmd and "--prompt" not in cmd
@@ -718,6 +773,10 @@ def with_preview_scale(cmd: list[str]) -> list[str]:
 
 __all__ = [
     "is_upscale_only",
+    "is_rife",
+    "interp_cmd",
+    "apply_lora_switches",
+    "spectral_flags",
     "latent_split_sizes",
     "upscale_source_url",
     "preview_value",

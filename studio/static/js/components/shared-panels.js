@@ -565,7 +565,8 @@ function _upstreamRenderExtraLoras(kind) {
     const curMode = String(item?.mode || 'auto');
     const strVal = item?.strength != null ? item.strength : 0.8;
     return `
-      <div style="display:flex;gap:5px;align-items:center;">
+      <div class="${item?.enabled === false ? 'lora-off' : ''}" style="display:flex;gap:5px;align-items:center;">
+        <label class="lsw" title="本次生成用不用这个 LoRA"><input type="checkbox"${item?.enabled === false ? '' : ' checked'} onchange="updateExtraLora('${kind}',${idx},'enabled',this.checked)" /><i></i></label>
         <select class="extra-lora-file-sel" style="flex:1;" onchange="updateExtraLora('${kind}',${idx},'file',this.value)">${optsHtml}</select>
         <input type="number" class="mono" value="${esc(strVal)}" step="0.1" min="0" max="2.0" style="width:58px;" title="LoRA 强度" oninput="updateExtraLora('${kind}',${idx},'strength',this.value)" />
         <select style="width:82px;" title="LoRA 挂载模式" onchange="updateExtraLora('${kind}',${idx},'mode',this.value)">
@@ -601,6 +602,7 @@ export function updateExtraLora(kind, idx, field, val) {
     if (raw === '' || raw.endsWith('.') || raw === '-') return;
     row.strength = Math.max(0, Math.min(2, numOr(raw, 0.8)));
   } else if (field === 'mode') row.mode = String(val || 'auto');
+  else if (field === 'enabled') { row.enabled = !!val; renderExtraLoras(kind); }  // Local: LoRA switch
   else row.file = String(val || '');
   if (kind === 'video') invokeAction('markProCustom');
   invokeAction('schedulePreview');
@@ -622,6 +624,7 @@ export function _serializeExtraLoras(kind) {
       file: String(x.file).trim(),
       strength: Math.max(0, Math.min(2, numOr(x.strength, 0.8))),
       mode: String(x.mode || 'auto'),
+      ...(x.enabled === false ? { enabled: false } : {}),  // Local: switched-off rows stay saved, not rendered
     }));
 }
 

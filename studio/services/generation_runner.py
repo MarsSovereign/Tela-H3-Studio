@@ -1412,6 +1412,32 @@ def _worker_gen_swap(
     }
 
 
+def _worker_interp(req: UpscaleReq, cfg: dict[str, Any], doc: dict[str, Any], in_p: Path, ts: str) -> dict[str, Any]:
+    """Local: whole-clip RIFE interpolation to 48/60 fps; the result lands in upscales/ with its source as orig_url."""
+    fps = int(req.interp_fps or 60)
+    out_path, out_rel, out_url = _resolve_worker_output_target("upscales", req.out_name, f"interp_{ts}_{fps}fps.mp4", ".mp4")
+    plan = app_attr("compile_upscale_plan", compile_upscale_plan)(req, cfg, doc, out_path_str=str(out_path), is_preview=False)
+    app_attr("_raise_if_plan_blocked", _raise_if_plan_blocked)(plan)
+    tasks = app_attr("TASKS", None)
+    if tasks is not None:
+        tasks.log(f"执行 RIFE 插帧 (→ {fps} fps, 输入={in_p.name}) ...")
+    rc = tasks.run_cmd(plan["cmd"], env={**os.environ, "PYTHONIOENCODING": "utf-8"}, capture_tela_hud=False) if tasks else 1
+    if rc != 0 or not out_path.is_file():
+        err = tasks.last_tela_error() if tasks is not None else ""
+        raise RuntimeError(f"插帧失败：{err or '请点击上方日志查看详情'}")
+    ometa = app_attr("probe_media_file", probe_media_file)(out_path)
+    out_size = f"{ometa['width']}x{ometa['height']}" if ometa.get("width") and ometa.get("height") else ""
+    el_sec, el_txt = app_attr("_current_task_elapsed", _current_task_elapsed)()
+    app_attr("_write_output_meta", _write_output_meta)(out_path, {
+        "kind": "upscale", "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "elapsed_sec": el_sec, "elapsed_text": el_txt, "upscaler": "rife", "upscaler_family": "RIFE",
+        "interp_fps": fps, "scale": 1.0, "size": out_size, "seed": -1, "params": req.model_dump(),
+    })
+    return {"kind": "upscale", "path": str(out_path), "url": out_url, "name": out_path.name, "rel": out_rel,
+            "output_rel": out_rel, "size": out_size, "seed": -1,
+            "orig_url": outputs_url(in_p, Path(app_attr("OUTPUT_DIR", OUTPUT_DIR))) if in_p.is_file() else ""}
+
+
 def _worker_gen_upscale(
     req: UpscaleReq,
     cfg: dict[str, Any],
@@ -1427,6 +1453,8 @@ def _worker_gen_upscale(
     is_vid = _is_video_path(str(in_p))
     ext = ".mp4" if is_vid else ".png"
     ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
+    if _lx.is_rife(req):  # Local: RIFE frame interpolation (ComfyUI's python), saved like an upscale result
+        return _worker_interp(req, cfg, doc, in_p, ts)
     is_relay = "relay" in (req.upscaler or "").lower()
     eng_tag = "relayvsr" if is_relay else "seedvr2"
     auto_name = f"up_{eng_tag}_{ts}_{float(req.scale or 2.0):g}x{ext}"
@@ -1590,6 +1618,8 @@ def _render_task_base_title(kind: str, req: Any) -> str:
         if (getattr(req, "image_submode", "standard") or "standard").strip().lower() == "inpaint":
             return "局部重绘 / FaceFix 图像"
         return "生成超清图像"
+    if kind == "upscale" and _lx.is_rife(req):  # Local
+        return f"RIFE 插帧 (→ {int(getattr(req, 'interp_fps', 60) or 60)} fps)"
     if kind == "upscale":
         eng = "RelayVSR" if "relay" in str(getattr(req, "upscaler", "")).lower() else "SeedVR2"
         sc = float(getattr(req, "scale", 2.0) or 2.0)

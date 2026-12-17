@@ -214,6 +214,7 @@ export function syncUpscaleField(field, val) {
   else if (field === 'tile') u.tile = Math.max(0, Math.round(numOr(val, 0)));
   else if (field === 'tileOverlap') u.tileOverlap = Math.max(0, Math.round(numOr(val, 64)));
   else if (field === 'noise') u.noise = Math.max(0, Math.min(2, numOr(val, 1.0)));
+  else if (field === 'interpFps') u.interpFps = Number(val) === 48 ? 48 : 60;  // Local: RIFE
 
   const upLow = String(u.upscaler || '').toLowerCase();
   const isRelay = !upLow.includes('seedvr2');
@@ -239,6 +240,12 @@ export function syncUpscaleField(field, val) {
   document.getElementById('bUpSeedRow')?.classList.toggle('hidden', isRelay);
   document.getElementById('puRelayOptsRow')?.classList.toggle('hidden', !isRelay);
   document.getElementById('puSeedOptsRow')?.classList.toggle('hidden', isRelay);
+  // Local: RIFE interpolation has only a target frame rate; the tela upscaler fields don't apply
+  const isRife = upLow === 'rife';
+  document.querySelectorAll('.up-rife-only').forEach(e => e.classList.toggle('hidden', !isRife));
+  ['bUpScale', 'puScale', 'bUpQuant', 'puQuant'].forEach(id => document.getElementById(id)?.parentElement?.classList.toggle('hidden', isRife));
+  if (isRife) ['bUpRelayRow', 'bUpSeedRow', 'puRelayOptsRow', 'puSeedOptsRow'].forEach(id => document.getElementById(id)?.classList.add('hidden'));
+  ['bUpInterpFps', 'puInterpFps'].forEach(id => { const el = document.getElementById(id); if (el) el.value = String(u.interpFps || 60); });
   invokeAction('schedulePreview');
 }
 

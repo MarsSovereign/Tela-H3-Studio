@@ -804,6 +804,12 @@ def _compose_six_section(
     )
     turn_note = " Render only ONE unified character from the multi-view sheet." if is_turnaround else ""
     env_phrase = "scene, background, lighting, props, framing, lens and camera movement" if keep_bg else "framing, lens, camera movement and motion timing"
+    # Local: a <Picture N> tagged "bg" takes over the environment; <Video 1> then only supplies framing and motion
+    bg_pics = [i + 2 for i, r in enumerate(list(extra_ref_roles or [])[: max(0, pic_count - 1)])
+               if str(r or "").strip().lower() == "bg"] if has_aux_roles else []
+    bg_tag = f"<Picture {bg_pics[0]}>" if bg_pics else ""
+    if bg_tag:
+        env_phrase = "framing, lens, camera movement and motion timing"
 
     out: list[str] = ["subject_definitions:"]
     for i in range(1, n_cast + 1):
@@ -819,6 +825,13 @@ def _compose_six_section(
             pic_idx = idx + 2
             role_txt = describe_extra_ref_role(roles_list[idx] if idx < len(roles_list) else "")
             extra_desc = desc_by_pic.get(pic_idx)
+            if pic_idx in bg_pics:  # Local: never let a person in the background photo become another subject
+                out.append(
+                    f"<Picture {pic_idx}> is an environment and background reference only, NOT a character: the setting, "
+                    f"architecture, materials, lighting direction and colour palette come from <Picture {pic_idx}>; "
+                    f"any people visible in it are ignored." + (f" {extra_desc}" if extra_desc else "")
+                )
+                continue
             out.append(
                 f"<Picture {pic_idx}> provides {role_txt}."
                 + (f" {extra_desc}" if extra_desc else "")
@@ -836,7 +849,8 @@ def _compose_six_section(
         "summary:",
         f"[video editing + reference generation{' + audio reuse' if keep_audio else ''}] "
         f"The target video is an edited version of <Video 1>. Replace the source performer(s) with {', '.join(subs)} "
-        f"from frame 1 through the final frame; the {env_phrase} follow <Video 1>.",
+        f"from frame 1 through the final frame; the {env_phrase} follow <Video 1>"
+        + (f", while the background in <Video 1> is replaced with the environment of {bg_tag}." if bg_tag else "."),
         "",
         "retention_analysis:",
     ]
@@ -845,8 +859,10 @@ def _compose_six_section(
             f"<Subject {i}> (every shot): fully_preserved - the face, hair, skin, body proportions, outfit and accessories from <Picture {i}>."
         )
     out.append(
-        f"<Video 1> ({env_phrase}): {'fully_preserved' if keep_bg else 'weak_reference'} - layout, timing and motion trajectory follow <Video 1>."
+        f"<Video 1> ({env_phrase}): {'fully_preserved' if (keep_bg or bg_tag) else 'weak_reference'} - layout, timing and motion trajectory follow <Video 1>."
     )
+    if bg_tag:  # Local
+        out.append(f"{bg_tag} (background): fully_preserved - environment, architecture, materials, light direction and colour palette from {bg_tag}.")
     if keep_audio:
         out.append("<Audio 1>: fully_copy - the original synchronized audio of <Video 1> is preserved intact.")
 
@@ -856,6 +872,10 @@ def _compose_six_section(
         if (keep_bg and scene)
         else ("the setting matches <Video 1>" if keep_bg else "the motion staging follows <Video 1>")
     )
+    if bg_tag:  # Local
+        bg_desc = (desc_by_pic.get(bg_pics[0]) or "").rstrip(".")
+        bg_desc = bg_desc[:1].lower() + bg_desc[1:] if bg_desc[:2] != bg_desc[:2].upper() else bg_desc
+        stage_txt = f"the background in <Video 1> is replaced with {bg_tag}; the setting follows {bg_tag}" + (f": {bg_desc}" if bg_desc else "")
     scene_note_clean = " ".join((swap_scene_note or "").split()).strip()
     out.append(
         f"The target video features {style}. {', '.join(subs)} appear from the opening frame onwards, "

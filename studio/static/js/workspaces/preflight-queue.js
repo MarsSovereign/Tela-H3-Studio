@@ -334,6 +334,7 @@ export async function saveCurrentAsRecipe() {
     dit_quant: document.getElementById('pvDitQuant')?.value || 'auto',
     attn_quant: document.getElementById('pvAttnQuant')?.value || 'auto',
     lora: state.video.lora, lora_strength: state.video.loraStr,
+    lora_enabled: globalThis.telaLoraOn?.('pvLoraOn') ?? true, lora2_enabled: globalThis.telaLoraOn?.('pvLora2On') ?? true,  // Local
     lora_mode: document.getElementById('pvLoraMode')?.value || 'auto',
     lora2: document.getElementById('pvLora2')?.value || '',
     lora2_strength: numOr(document.getElementById('pvLora2Str')?.value, 0.8),
@@ -485,6 +486,7 @@ function _pqBuildSwapPayload(forSubmit = false) {
     checkpoint: isPro ? document.getElementById('psCkpt').value : 'auto',
     lora: isRemake ? 'none' : state.swap.lora,
     lora_strength: state.swap.loraStr,
+    lora_enabled: globalThis.telaLoraOn?.('psLoraOn') ?? true,  // Local: LoRA switch
     extra_loras: !isRemake ? _serializeExtraLoras('swap') : [],  // Local: beginner rows too
     ...globalThis.audioLockPayload?.(isPro ? 'ps' : ''),  // Local
     dit_quant: isPro ? (document.getElementById('psDitQuant')?.value || 'auto') : 'auto',
@@ -521,6 +523,7 @@ function _pqBuildSwapPayload(forSubmit = false) {
     steps: isPro ? Math.round(numOr(document.getElementById('psSteps').value, 0)) : 0,
     spark_mode: isPro ? (document.getElementById('psSpark')?.value || 'auto') : 'auto',
     spark_reblock_reuse: isPro ? (state.swap.sparkReblockReuse || document.getElementById('psSparkReblockReuse')?.value || 'on') : 'on',
+    spectral: isPro ? (document.getElementById('psSpectral')?.value || 'off') : 'off',  // Local: tela 0.5.23
     window_mode: isPro ? (document.getElementById('psWinMode')?.value || 'auto') : 'auto',
     window_frames: isPro ? Math.round(numOr(document.getElementById('psWinF')?.value, 141)) : 141,
     window_overlap: isPro ? Math.round(numOr(document.getElementById('psWinO')?.value, 39)) : 39,
@@ -568,6 +571,7 @@ function _pqBuildUpscalePayload() {
     tile: Math.round(numOr(state.upscale.tile, 0)),
     tile_overlap: Math.round(numOr(state.upscale.tileOverlap, 64)),
     noise: Math.max(0, Math.min(2, numOr(state.upscale.noise, 1.0))),
+    interp_fps: Number(state.upscale.interpFps) === 48 ? 48 : 60,  // Local: RIFE
     crf: isPro ? Math.round(numOr(document.getElementById('puCrf')?.value, 16)) : 16,
     pix_fmt: isPro ? (document.getElementById('puPixFmt')?.value || 'yuv420p') : 'yuv420p',
     seed: isPro ? Math.round(numOr(document.getElementById('puSeed')?.value, -1)) : -1,
@@ -615,6 +619,8 @@ function _pqBuildVideoPayload(forSubmit = false) {
   return {
     checkpoint: ckptVal,
     lora: state.video.lora, lora_strength: state.video.loraStr,
+    lora_enabled: globalThis.telaLoraOn?.('pvLoraOn') ?? true,  // Local: LoRA switch
+    lora2_enabled: isPro ? (globalThis.telaLoraOn?.('pvLora2On') ?? true) : true,
     lora_mode: isPro ? document.getElementById('pvLoraMode').value : 'auto',
     lora2: isPro ? document.getElementById('pvLora2').value : '',
     lora2_strength: isPro ? Math.max(0, Math.min(2, numOr(document.getElementById('pvLora2Str').value, 0.8))) : 0.8,
@@ -672,6 +678,7 @@ function _pqBuildVideoPayload(forSubmit = false) {
     knots: carrySampling ? document.getElementById('pvKnots').value.trim() : '',
     spark_mode: carrySampling ? document.getElementById('pvSpark').value : 'auto',
     spark_reblock_reuse: isPro ? (state.video.sparkReblockReuse || document.getElementById('pvSparkReblockReuse')?.value || 'on') : 'on',
+    spectral: isPro ? (document.getElementById('pvSpectral')?.value || 'off') : 'off',  // Local: tela 0.5.23
     spark_tau: carrySampling && document.getElementById('pvTau').value ? Number(document.getElementById('pvTau').value) : null,
     spark_warmup: carrySampling && document.getElementById('pvWarm').value ? Number(document.getElementById('pvWarm').value) : null,
     spark_min_rows: carrySampling && document.getElementById('pvMinRows').value ? Number(document.getElementById('pvMinRows').value) : null,
@@ -708,6 +715,7 @@ function _pqBuildImagePayload() {
     image_submode: imgSub,
     checkpoint: isPro ? document.getElementById('piCkpt').value : 'auto',
     lora: state.image.lora, lora_strength: state.image.loraStr,
+    lora_enabled: globalThis.telaLoraOn?.('piLoraOn') ?? true,  // Local: LoRA switch
     extra_loras: _serializeExtraLoras('image'),  // Local: beginner rows too
     image_vae: isPro ? document.getElementById('piImgVae').value : 'auto',
     snapback: isPro ? (document.getElementById('piSnapback')?.value || 'auto') : 'auto',  // Local: Ideogram edits

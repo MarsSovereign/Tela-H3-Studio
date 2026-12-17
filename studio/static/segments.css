@@ -107,7 +107,8 @@ body.vid-seq #p-video .g2:has(#pvWinBlend),
 body.vid-seq #p-video .g2:has(#pvWinRope) { display: none !important; }
 body.vid-seq #p-video button[onclick="insertCutSymbol()"],
 body.vid-seq #p-video button[onclick="fillVidTemplate()"],
-body.vid-seq #p-video button[onclick^="aiVideoPrompt"] { display: none !important; }
+body.vid-seq #p-video button[onclick^="aiVideoPrompt"],
+body.vid-seq #p-video button[onclick="telaInsertDialog('pVidPrompt')"] { display: none !important; }
 
 /* per-segment AI 写词 */
 #pv-seq-box .sq-ai { gap: 8px; align-items: center; margin: 2px 0 4px; flex-wrap: wrap; }

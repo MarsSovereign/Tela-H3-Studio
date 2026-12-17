@@ -366,7 +366,7 @@
             </select>
           </div>
           <div id="bSwapLoraWrap">
-            <div class="lbl">切换 LoRA（加速 / 风格）</div>
+            <div class="lbl"><span class="lsw-wrap">切换 LoRA（加速 / 风格） <label class="lsw" title="本次生成用不用这个 LoRA（关掉后选择保留，随时再打开）"><input type="checkbox" id="bSwapLoraOn" checked onchange="telaLoraToggle(this)" /><i></i></label></span></div>
             <div style="display:flex;gap:8px;align-items:center;">
               <select id="bSwapLora" onchange="syncSwapField('lora', this.value)" style="flex:1;"></select>
               <input type="number" id="bSwapLoraStr" class="mono" value="1.0" step="0.1" min="0" max="2.0" style="width:66px;" title="LoRA 强度" oninput="syncSwapField('loraStr', this.value)" />
@@ -610,7 +610,7 @@
           </select>
         </div>
         <div>
-          <div class="lbl">切换 LoRA（加速 / 自定义风格）</div>
+          <div class="lbl"><span class="lsw-wrap">切换 LoRA（加速 / 自定义风格） <label class="lsw" title="本次生成用不用这个 LoRA（关掉后选择保留，随时再打开）"><input type="checkbox" id="bVidLoraOn" checked onchange="telaLoraToggle(this)" /><i></i></label></span></div>
           <div style="display:flex;gap:8px;align-items:center;">
             <select id="bVidLora" onchange="syncVidField('lora', this.value)" style="flex:1;"></select>
             <input type="number" id="bVidLoraStr" class="mono" value="1.0" step="0.1" min="0" max="2.0" style="width:66px;" title="LoRA 强度" oninput="syncVidField('loraStr', this.value)" />
@@ -746,7 +746,7 @@
           </div>
         </div>
         <div>
-          <div class="lbl">风格 LoRA（可选）</div>
+          <div class="lbl"><span class="lsw-wrap">风格 LoRA（可选） <label class="lsw" title="本次生成用不用这个 LoRA（关掉后选择保留，随时再打开）"><input type="checkbox" id="bImgLoraOn" checked onchange="telaLoraToggle(this)" /><i></i></label></span></div>
           <div style="display:flex;gap:8px;align-items:center;">
             <select id="bImgLora" onchange="syncImgField('lora', this.value)" style="flex:1;"></select>
             <input type="number" id="bImgLoraStr" class="mono" value="0.8" step="0.1" min="0" max="2.0" style="width:66px;" title="LoRA 强度" oninput="syncImgField('loraStr', this.value)" />
@@ -802,8 +802,16 @@
               <option value="relayvsr-x4">RelayVSR ×4 (4倍极速 · v0.5.20+)</option>
               <option value="seedvr2-3b">SeedVR2 3B (皮肤纹理 / 时序一致性)</option>
               <option value="seedvr2-7b">SeedVR2 7B Sharp (旗舰锐度)</option>
-            </select>
+                          <option value="rife">RIFE 插帧（24 → 48 / 60 fps · 用 ComfyUI 的 RIFE）</option><!-- Local -->
+</select>
           </div>
+            <div class="up-rife-only hidden"><!-- Local: RIFE target frame rate -->
+              <div class="lbl">插帧到</div>
+              <select id="bUpInterpFps" onchange="syncUpscaleField('interpFps', this.value)">
+                <option value="60">60 fps</option>
+                <option value="48">48 fps</option>
+              </select>
+            </div>
           <div>
             <div class="lbl">放大倍率</div>
             <select id="bUpScale" onchange="syncUpscaleField('scale', this.value)">
@@ -964,7 +972,7 @@
               <select id="pvTextEnc" onchange="schedulePreview()"></select>
             </div>
             <div>
-              <div class="lbl">主 LoRA + 强度</div>
+              <div class="lbl"><span class="lsw-wrap">主 LoRA + 强度 <label class="lsw" title="本次生成用不用这个 LoRA（关掉后选择保留，随时再打开）"><input type="checkbox" id="pvLoraOn" checked onchange="telaLoraToggle(this)" /><i></i></label></span></div>
               <div style="display:flex;gap:6px;">
                 <select id="pvLora" onchange="syncVidField('lora', this.value)" style="flex:1;"></select>
                 <input type="number" id="pvLoraStr" class="mono" value="1.0" step="0.1" min="0" max="2.0" style="width:62px;" oninput="syncVidField('loraStr', this.value)" />
@@ -975,7 +983,7 @@
             <summary>可选扩展：副 LoRA · pi-H3 DWD 适配器 · 视频 VAE 编码/解码精度</summary>
             <div class="g2" style="margin-top:9px;">
               <div>
-                <div class="lbl">副 LoRA + 强度</div>
+                <div class="lbl"><span class="lsw-wrap">副 LoRA + 强度 <label class="lsw" title="本次生成用不用这个 LoRA（关掉后选择保留，随时再打开）"><input type="checkbox" id="pvLora2On" checked onchange="telaLoraToggle(this)" /><i></i></label></span></div>
                 <div style="display:flex;gap:6px;">
                   <select id="pvLora2" onchange="markProCustom();schedulePreview()" style="flex:1;"></select>
                   <input type="number" id="pvLora2Str" class="mono" value="0.8" step="0.1" min="0" max="2.0" style="width:58px;" oninput="markProCustom();schedulePreview()" />
@@ -1450,6 +1458,16 @@
             </div>
           </div>
           <div class="field-hint hidden" id="pvSparkHint" style="margin-top:-4px;"></div>
+          <div class="g2"><!-- Local: tela 0.5.23 Spectral Tracing -->
+            <div>
+              <div class="lbl">Spectral 先粗后细加速 (--spectral)</div>
+              <select id="pvSpectral" onchange="schedulePreview()">
+                <option value="off">关闭 (默认)</option>
+                <option value="on">开启 (约快 1.1–1.2×)</option>
+              </select>
+            </div>
+            <div class="sub" style="align-self:end;padding-bottom:8px;">需 tela 0.5.23；采样器为 lcm / euler / piflow / res_multistep / dpmpp_2m 时生效</div>
+          </div>
           <div class="g2">
             <div>
               <div class="lbl">DnA 参考缓存 (--ref-cache)</div>
@@ -1647,7 +1665,7 @@
               <select id="psCkpt" onchange="onSwapCkptChange()"></select>
             </div>
             <div id="psLoraWrap">
-              <div class="lbl">加速 / 风格 LoRA + 强度</div>
+              <div class="lbl"><span class="lsw-wrap">加速 / 风格 LoRA + 强度 <label class="lsw" title="本次生成用不用这个 LoRA（关掉后选择保留，随时再打开）"><input type="checkbox" id="psLoraOn" checked onchange="telaLoraToggle(this)" /><i></i></label></span></div>
               <div style="display:flex;gap:6px;">
                 <select id="psLora" onchange="syncSwapField('lora', this.value)" style="flex:1;"></select>
                 <input type="number" id="psLoraStr" class="mono" value="1.0" step="0.1" min="0" max="2.0" style="width:62px;" oninput="syncSwapField('loraStr', this.value)" />
@@ -1949,6 +1967,16 @@
               </select>
             </div>
           </div>
+          <div class="g2"><!-- Local: tela 0.5.23 Spectral Tracing -->
+            <div>
+              <div class="lbl">Spectral 先粗后细加速 (--spectral)</div>
+              <select id="psSpectral" onchange="schedulePreview()">
+                <option value="off">关闭 (默认)</option>
+                <option value="on">开启 (约快 1.1–1.2×)</option>
+              </select>
+            </div>
+            <div class="sub" style="align-self:end;padding-bottom:8px;">需 tela 0.5.23；采样器为 lcm / euler / piflow / res_multistep / dpmpp_2m 时生效</div>
+          </div>
           <div class="g2">
             <div>
               <div class="lbl">Spark 块序复用 (--spark-reblock-reuse)</div>
@@ -2211,7 +2239,7 @@
               <select id="piTextEnc" onchange="updateCli()"></select>
             </div>
             <div>
-              <div class="lbl">风格 LoRA + 强度</div>
+              <div class="lbl"><span class="lsw-wrap">风格 LoRA + 强度 <label class="lsw" title="本次生成用不用这个 LoRA（关掉后选择保留，随时再打开）"><input type="checkbox" id="piLoraOn" checked onchange="telaLoraToggle(this)" /><i></i></label></span></div>
               <div style="display:flex;gap:6px;">
                 <select id="piLora" onchange="syncImgField('lora', this.value)" style="flex:1;"></select>
                 <input type="number" id="piLoraStr" class="mono" value="0.8" step="0.1" min="0" max="2.0" style="width:62px;" oninput="syncImgField('loraStr', this.value)" />
@@ -2471,6 +2499,14 @@
                 <option value="relayvsr-x4">RelayVSR ×4 (4倍极速 · v0.5.20+)</option>
                 <option value="seedvr2-3b">SeedVR2 3B (天然质感)</option>
                 <option value="seedvr2-7b">SeedVR2 7B Sharp (旗舰锐度)</option>
+                            <option value="rife">RIFE 插帧（24 → 48 / 60 fps · 用 ComfyUI 的 RIFE）</option><!-- Local -->
+</select>
+            </div>
+            <div class="up-rife-only hidden"><!-- Local: RIFE target frame rate -->
+              <div class="lbl">插帧到</div>
+              <select id="puInterpFps" onchange="syncUpscaleField('interpFps', this.value)">
+                <option value="60">60 fps</option>
+                <option value="48">48 fps</option>
               </select>
             </div>
             <div>
@@ -2720,7 +2756,13 @@
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button class="btn btn-sm hidden" id="stVidLastFrame" onclick="extractLastFrameToVideo()">尾帧 → 续拍首帧</button>
           <button class="btn btn-sm hidden" id="stVidToUp" onclick="handoffActiveToUpscale()">2× 超分</button>
-          <button class="btn btn-sm hidden" id="stVidReuse" onclick="reuseActiveStageMeta()">复用参数</button>
+          <span class="reuse-wrap"><!-- Local: two ways to reuse -->
+            <button class="btn btn-sm hidden" id="stVidReuse" onclick="toggleReuseMenu(this)">复用参数 ▾</button>
+            <span class="reuse-menu">
+              <button type="button" onclick="reuseActiveStageMeta('recipe')">只复用设置<small>模型、LoRA、采样、画布；素材、提示词和多段工程不动</small></button>
+              <button type="button" onclick="reuseActiveStageMeta('all')">全部复用<small>连同素材和提示词一起恢复</small></button>
+            </span>
+          </span>
           <button type="button" class="btn btn-sm hidden" id="stVidClear" onclick="clearActiveStage()" title="仅清空右侧预览区，不删除本地文件">清除预览</button>
           <a class="btn btn-sm btn-blue hidden" id="stVidDl" download>下载视频</a>
         </div>

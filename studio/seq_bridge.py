@@ -18,27 +18,19 @@ SCALES = [16, 8, 4, 2, 1]
 FPS = 24
 
 
+import os as _os
+sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # python -I leaves the script dir off sys.path
+from seq_interp import rgb_to_yuv as _rgb_to_yuv, yuv_to_rgb as _yuv_to_rgb  # matrix-aware (BT.709 since tela 0.5.23)
+
+MATRIX = "bt601"  # set from the source's color_space in main()
+
+
 def yuv_to_rgb(f, w, h):
-    ys, q = w * h, (w * h) // 4
-    y = f[:ys].reshape(h, w).astype(np.float32) - 16
-    u = f[ys:ys + q].reshape(h // 2, w // 2).astype(np.float32).repeat(2, 0).repeat(2, 1) - 128
-    v = f[ys + q:].reshape(h // 2, w // 2).astype(np.float32).repeat(2, 0).repeat(2, 1) - 128
-    r = 1.164 * y + 1.596 * v
-    g = 1.164 * y - 0.392 * u - 0.813 * v
-    b = 1.164 * y + 2.017 * u
-    return np.clip(np.stack([r, g, b], -1), 0, 255) / 255.0
+    return _yuv_to_rgb(f, w, h, MATRIX)
 
 
 def rgb_to_yuv(rgb, w, h):
-    c = rgb * 255.0
-    r, g, b = c[..., 0], c[..., 1], c[..., 2]
-    y = 0.257 * r + 0.504 * g + 0.098 * b + 16
-    u = -0.148 * r - 0.291 * g + 0.439 * b + 128
-    v = 0.439 * r - 0.368 * g - 0.071 * b + 128
-    u = u.reshape(h // 2, 2, w // 2, 2).mean((1, 3))
-    v = v.reshape(h // 2, 2, w // 2, 2).mean((1, 3))
-    out = np.concatenate([y.ravel(), u.ravel(), v.ravel()])
-    return np.clip(out + 0.5, 0, 255).astype(np.uint8)
+    return _rgb_to_yuv(rgb, w, h, MATRIX)
 
 
 def main():
@@ -55,6 +47,10 @@ def main():
                             "stream=width,height,nb_read_packets", "-of", "csv=p=0", a.src],
                            capture_output=True, text=True, check=True).stdout.strip().split(",")
     w, h, total = int(probe[0]), int(probe[1]), int(probe[2])
+    global MATRIX
+    cs = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_space",
+                         "-of", "csv=p=0", a.src], capture_output=True, text=True).stdout.strip()
+    MATRIX = "bt709" if "709" in cs else "bt601"
     has_audio = bool(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
                                      "-of", "csv=p=0", a.src], capture_output=True, text=True).stdout.strip())
     k = a.k
@@ -77,7 +73,10 @@ def main():
     cmd = [a.ffmpeg, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-"]
     if has_audio:
         cmd += ["-i", a.src, "-map", "0:v", "-map", "1:a", "-c:a", "copy"]
-    cmd += ["-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", a.dst]
+    cmd += ["-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p"]
+    if MATRIX == "bt709":  # keep tela 0.5.23's colour tags
+        cmd += ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+    cmd += [a.dst]
     enc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     window, i = {}, 0
     # RIFE wants sizes divisible by 32 at scale 16: pad, then crop back

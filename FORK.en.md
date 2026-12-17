@@ -29,6 +29,7 @@ Upstream license files and copyright notices are kept as they are. Every change 
 **New files (all written by us, released under the Unlicense):**
 
 - `studio/segments.py`, `studio/seq_bridge.py`: multi-segment video backend
+- `studio/seq_interp.py`: whole-clip RIFE frame interpolation
 - `studio/local_ext.py`, `studio/routes/local_routes.py`: this fork's backend extensions
 - `studio/claude_code.py`: prompt writing through Claude Code
 - `studio/static/mars-local.js`, `mars-local.css`, `segments.js`, `segments.css`: frontend extensions

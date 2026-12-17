@@ -29,6 +29,7 @@
 **新增文件（全部是我们自己写的，按 Unlicense 发布）：**
 
 - `studio/segments.py`、`studio/seq_bridge.py`：多段视频后端
+- `studio/seq_interp.py`：RIFE 整段插帧
 - `studio/local_ext.py`、`studio/routes/local_routes.py`：本分支的后端扩展
 - `studio/claude_code.py`：Claude Code 写词
 - `studio/static/mars-local.js`、`mars-local.css`、`segments.js`、`segments.css`：前端扩展

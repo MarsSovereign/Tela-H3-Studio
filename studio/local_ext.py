@@ -799,6 +799,111 @@ def outpaint_prepare(spec: dict, work_dir) -> dict:
     return {"canvas": str(cp), "keep": str(mpth), "size": f"{w2}x{h2}", "padded": bool(pl or pt or pr or pb or abs(rot) > 1e-3)}
 
 
+def _tone_match(c, r, inner) -> None:
+    """In place: per-channel gain/offset that brings `r` to `c` on the `inner` pixels (both float32 HxWx3)."""
+    import numpy as np
+    if inner.sum() <= 1000:
+        return
+    for ch in range(3):
+        cm, cs = c[..., ch][inner].mean(), c[..., ch][inner].std() + 1e-3
+        rm, rs = r[..., ch][inner].mean(), r[..., ch][inner].std() + 1e-3
+        g = float(np.clip(cs / rs, 0.8, 1.25))
+        r[..., ch] = (r[..., ch] - rm) * g + rm + float(np.clip(cm - rm, -25.0, 25.0))  # a nudge, never a recolour
+
+
+def box_edit_prepare(spec: dict, work_dir) -> dict:
+    """Ideogram "edit in a box" (after AusBoss's Crop For Inpaint): cut the box out with `context` (1.3x) room around
+    it, scale that piece to about `megapixels` (2 MP, 32-px steps) and save it as the reference to edit.
+    spec = {src, box: {x, y, w, h} in source px, context, megapixels}."""
+    from pathlib import Path
+    from PIL import Image
+    src = str(spec.get("src") or "").strip()
+    if not src or not Path(src).is_file():
+        raise RuntimeError(f"框内编辑：找不到要处理的图片 {src}")
+    img = Image.open(src).convert("RGB")
+    W, H = img.size
+    b = spec.get("box") or {}
+    bx0 = max(0, min(W - 8, int(float(b.get("x", 0)))))
+    by0 = max(0, min(H - 8, int(float(b.get("y", 0)))))
+    bx1 = max(bx0 + 8, min(W, int(float(b.get("x", 0)) + float(b.get("w", W)))))
+    by1 = max(by0 + 8, min(H, int(float(b.get("y", 0)) + float(b.get("h", H)))))
+    ctx = max(1.0, min(3.0, float(spec.get("context") or 1.3)))
+    cw, ch = min(W, int((bx1 - bx0) * ctx + 64)), min(H, int((by1 - by0) * ctx + 64))  # + 32 px each side at least
+    cx0 = max(0, min(W - cw, (bx0 + bx1) // 2 - cw // 2))
+    cy0 = max(0, min(H - ch, (by0 + by1) // 2 - ch // 2))
+    crop = img.crop((cx0, cy0, cx0 + cw, cy0 + ch))
+    mp = max(0.5, min(4.0, float(spec.get("megapixels") or 2.0)))
+    k = (mp * 1_000_000 / (cw * ch)) ** 0.5
+    tw, th = max(256, int(cw * k / 32 + 0.5) * 32), max(256, int(ch * k / 32 + 0.5) * 32)
+    wd = Path(work_dir)
+    wd.mkdir(parents=True, exist_ok=True)
+    piece = wd / "box_piece.png"
+    crop.resize((tw, th), Image.LANCZOS).save(piece)
+    return {"piece": str(piece), "size": f"{tw}x{th}", "src": src,
+            "ctx": [cx0, cy0, cx0 + cw, cy0 + ch], "box": [bx0, by0, bx1, by1]}
+
+
+def box_edit_stitch(result_path, info: dict, feather: int = 32) -> None:
+    """Paste the edited piece back into the full picture: only the box changes (soft `feather` px edge centred on the
+    box line), the piece's tone matched on the kept pixels around the box first. Overwrites result_path."""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
+    full = Image.open(info["src"]).convert("RGB")
+    cx0, cy0, cx1, cy1 = info["ctx"]
+    bx0, by0, bx1, by1 = info["box"]
+    orig = full.crop((cx0, cy0, cx1, cy1))
+    res = Image.open(result_path).convert("RGB").resize(orig.size, Image.LANCZOS)
+    m = Image.new("L", orig.size, 0)
+    ImageDraw.Draw(m).rectangle((bx0 - cx0, by0 - cy0, bx1 - cx0 - 1, by1 - cy0 - 1), fill=255)
+    c, r = np.asarray(orig, np.float32), np.asarray(res, np.float32)
+    _tone_match(c, r, np.asarray(m) == 0)
+    a = (np.asarray(m.filter(ImageFilter.GaussianBlur(max(1, feather / 2))), np.float32) / 255.0)[..., None]
+    piece = Image.fromarray(np.clip(c * (1.0 - a) + r * a + 0.5, 0, 255).astype(np.uint8))
+    full.paste(piece, (cx0, cy0))
+    full.save(result_path)
+
+
+# Layout boxes → placement sentences (wording after AusBoss's Layout Boxes h3_prompt, MIT). Only words, never numbers:
+# coordinates in a prompt come back drawn on the picture as text.
+_SHARES = ((0.15, "a tenth"), (0.29, "a quarter"), (0.42, "a third"), (0.58, "half"), (0.71, "two thirds"),
+           (0.88, "three quarters"))
+
+
+def _share(part: float) -> str:
+    return next((w for upto, w in _SHARES if part < upto), "all")
+
+
+def layout_prompt(boxes) -> str:
+    """boxes = [{x, y, w, h (0..1 of the frame), text, desc}] → sentences to put after the prompt ('' for none)."""
+    lines = []
+    for b in boxes or []:
+        if not isinstance(b, dict):
+            continue
+        try:
+            l, t = max(0.0, float(b.get("x", 0))), max(0.0, float(b.get("y", 0)))
+            r, btm = min(1.0, l + float(b.get("w", 0))), min(1.0, t + float(b.get("h", 0)))
+        except (TypeError, ValueError):
+            continue
+        text, desc = str(b.get("text") or "").strip(), str(b.get("desc") or "").strip().rstrip(".")
+        if not text and not desc:
+            continue
+        mid_x, mid_y = (l + r) / 2, (t + btm) / 2
+        across = ("at the far left" if mid_x < 0.2 else "on the left" if mid_x < 0.4 else "in the middle"
+                  if mid_x <= 0.6 else "on the right" if mid_x <= 0.8 else "at the far right") + " of the frame"
+        hl = "" if btm - t >= 0.6 else "at the top, " if mid_y < 0.25 else "high, " if mid_y < 0.4 else \
+            "at the bottom, " if mid_y > 0.75 else "low, " if mid_y > 0.6 else ""
+        tall, wide = _share(btm - t), _share(r - l)
+        size = ("taking up about " + ("the frame's full height" if tall == "all" else f"{tall} of the frame's height")
+                + " and " + ("all of its width" if wide == "all" else f"{wide} of its width"))
+        place = f"{hl}{across}, {size}"
+        if text:
+            look = f" The lettering: {desc}." if desc else ""
+            lines.append(f'The words "{text}" are written {place}.{look}')
+        else:
+            lines.append(f"{desc[:1].upper()}{desc[1:]}. Placed {place}.")
+    return "\n".join(lines)
+
+
 def outpaint_stitch(result_path, canvas_path, keep_path, feather: int = 24) -> None:
     """Put the kept pixels back: match the painted area's tone to the kept picture (per-channel gain/offset measured on
     the kept area), then blend the original back in, fully inside the kept area and ramping over `feather` px at its edge."""
@@ -812,13 +917,7 @@ def outpaint_stitch(result_path, canvas_path, keep_path, feather: int = 24) -> N
     k = np.asarray(keep, np.float32) / 255.0
     c = np.asarray(canvas, np.float32)
     r = np.asarray(res, np.float32)
-    inner = k > 0.98
-    if inner.sum() > 1000:
-        for ch in range(3):
-            cm, cs = c[..., ch][inner].mean(), c[..., ch][inner].std() + 1e-3
-            rm, rs = r[..., ch][inner].mean(), r[..., ch][inner].std() + 1e-3
-            g = float(np.clip(cs / rs, 0.8, 1.25))
-            r[..., ch] = (r[..., ch] - rm) * g + rm + float(np.clip(cm - rm, -25.0, 25.0))  # a nudge, never a recolour
+    _tone_match(c, r, k > 0.98)
     # ramp: 0 at the kept edge → 1 about `feather` px inside it
     blur = np.asarray(keep.point(lambda v: 255 if v >= 250 else 0).filter(ImageFilter.GaussianBlur(max(1, feather / 2))), np.float32) / 255.0
     a = np.clip((blur - 0.5) * 2.0, 0.0, 1.0)[..., None]
@@ -850,6 +949,9 @@ __all__ = [
     "is_upscale_only",
     "outpaint_prepare",
     "outpaint_stitch",
+    "box_edit_prepare",
+    "box_edit_stitch",
+    "layout_prompt",
     "is_rife",
     "interp_cmd",
     "apply_lora_switches",

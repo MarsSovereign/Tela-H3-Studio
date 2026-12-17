@@ -712,9 +712,13 @@ function _pqBuildImagePayload() {
   const imgSub = state.image.submode || 'standard';
   const isImgInpaint = imgSub === 'inpaint';
   const outpaint = isPro && imgSub === 'outpaint' ? (globalThis.TelaOutpaint?.spec() || null) : null;  // Local
+  const box_edit = isPro && imgSub === 'boxedit' ? (globalThis.TelaBoxes?.editSpec() || null) : null;
+  const layout_boxes = isPro && imgSub === 'layout' ? (globalThis.TelaBoxes?.layoutSpec() || null) : null;
   return {
-    image_submode: imgSub === 'outpaint' ? 'standard' : imgSub,
+    image_submode: ['outpaint', 'boxedit', 'layout'].includes(imgSub) ? 'standard' : imgSub,
     outpaint,
+    box_edit,
+    layout_boxes,
     checkpoint: isPro ? document.getElementById('piCkpt').value : 'auto',
     lora: state.image.lora, lora_strength: state.image.loraStr,
     lora_enabled: globalThis.telaLoraOn?.('piLoraOn') ?? true,  // Local: LoRA switch

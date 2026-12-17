@@ -105,3 +105,9 @@
 #proView .pipe-hd { flex-wrap: wrap; row-gap: 6px; }
 #proView .pipe-hd > .step-t { white-space: nowrap; flex-shrink: 0; }
 #proView .pipe-hd > div[style*="display:flex"] { flex-wrap: wrap; justify-content: flex-end; }
+
+/* Local: layout box rows */
+.lb-row { display: flex; gap: 6px; align-items: center; padding: 4px; border-radius: 8px; border: 1px solid transparent; }
+.lb-row.on { border-color: var(--accent, #22d3ee); }
+.lb-row input { flex: 1; min-width: 0; }
+.lb-no { width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; color: #0f172a; flex: none; }

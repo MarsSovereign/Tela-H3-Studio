@@ -2558,6 +2558,8 @@ def compile_image_plan(
             ideo_refs = ["<外扩画布>"]
             req = req.model_copy(update={"snapback": "off", "extra_loras": [*(req.extra_loras or []),
                                          {"file": _lx.OUTPAINT_LORA, "strength": float(_op.get("strength") or 0.5)}]})
+        elif isinstance(getattr(req, "box_edit", None), dict) and str(req.box_edit.get("src") or "").strip():
+            ideo_refs = ["<框内裁切>", *[r for r in ideo_refs if r != req.box_edit["src"]]]  # Local: preview of edit in a box
         ideo_vplan = app_attr("evaluate_vram_and_window", evaluate_vram_and_window)(
             vram_total_gb=vram_gb, vram_free_gb=vram_free_gb, commit_avail_gb=commit_avail_gb, ckpt_precision="int8",
             dit_quant="auto", width=tw, height=th, frames=1, is_image=True, is_swap=False, has_video_ref=False,

@@ -12,7 +12,7 @@
 
 感谢 **Shawll（[panxxpan](https://github.com/panxxpan)）** 开发了 Tela Studio。本分支的界面骨架、任务队列、模型扫描、参数面板等都来自他的工作，没有这个基础就没有这个分支。
 也感谢 [Sfumato AI](https://github.com/sfumato-ai) 开源 tela 引擎。
-生图页的「旋转 / 外扩」参考了 **[AusBoss](https://github.com/ausboss)** 的 Ideogram 4.6 外扩工作流和拖拽编辑器（[ausboss-nodes](https://github.com/ausboss/ComfyUI-AusBoss)，MIT），用的是他训练的 [外扩 LoRA](https://civitai.com/models/3083965)。编辑器是我们自己写的精简版。
+生图页的「旋转 / 外扩」参考了 **[AusBoss](https://github.com/ausboss)** 的 Ideogram 4.6 外扩工作流和拖拽编辑器（[ausboss-nodes](https://github.com/ausboss/ComfyUI-AusBoss)，MIT），用的是他训练的 [外扩 LoRA](https://civitai.com/models/3083965)；「框内编辑」「布局框」也参考了他的工作流和 Layout Boxes 节点。编辑器都是我们自己写的精简版。
 
 ## 授权
 
@@ -32,6 +32,7 @@
 - `studio/segments.py`、`studio/seq_bridge.py`：多段视频后端
 - `studio/seq_interp.py`：RIFE 整段插帧
 - `studio/static/outpaint-editor.js`：Ideogram 旋转 / 外扩的拖拽编辑器
+- `studio/static/box-editor.js`：Ideogram 框内编辑 / 布局框的画框编辑器
 - `studio/local_ext.py`、`studio/routes/local_routes.py`：本分支的后端扩展
 - `studio/claude_code.py`：Claude Code 写词
 - `studio/static/mars-local.js`、`mars-local.css`、`segments.js`、`segments.css`：前端扩展

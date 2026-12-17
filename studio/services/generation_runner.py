@@ -589,7 +589,22 @@ def _worker_gen_image(
                                              "snapback": "off", "image_submode": "standard", "canvas_path": "",
                                              "extra_loras": extra, "outpaint": None})
 
+    # Local: Ideogram edit in a box — only the cut-out piece (box + room around it) goes to Ideogram
+    be = getattr(req, "box_edit", None) if _lx.is_ideogram_ckpt(req.checkpoint) and not op_files else None
+    be_info = None
+    if isinstance(be, dict) and str(be.get("src") or "").strip():
+        import tempfile
+        be_info = _lx.box_edit_prepare(be, tempfile.mkdtemp(prefix="tela_boxedit_"))
+        refs = [be_info["piece"], *[r for r in refs if r != be_info["src"]]][:9]  # the piece is image 1, extras follow
+        size = be_info["size"]
+        run_req = run_req.model_copy(update={"ref_images": refs, "ref_image": "", "aspect": "custom", "size": size,
+                                             "image_submode": "standard", "canvas_path": "", "box_edit": None})
+
     prompt = req.prompt.strip()
+    if _lx.is_ideogram_ckpt(req.checkpoint) and not refs and getattr(req, "layout_boxes", None):  # Local: new pictures only
+        lay = _lx.layout_prompt(req.layout_boxes)
+        if lay:
+            prompt = f"{prompt}\n\n{lay}".strip()
     if op_files:  # the LoRA was trained on this one prompt; the user's sentence goes after it
         prompt = f"{_lx.OUTPAINT_PROMPT} {prompt}".strip()
     if not prompt and (req.image_submode or "").strip().lower() == "inpaint" and req.facefix:
@@ -645,6 +660,13 @@ def _worker_gen_image(
         _lx.outpaint_stitch(out_path, op_files["canvas"], op_files["keep"])
         if tasks is not None:
             tasks.log("外扩：已把原图贴回保留区（边缘 24 像素融合，新画部分对齐色调）。")
+    if be_info:  # Local: back into your full picture, only the box changed
+        _lx.box_edit_stitch(out_path, be_info)
+        from PIL import Image as _PILImage
+        with _PILImage.open(be_info["src"]) as _im:
+            size = f"{_im.width}x{_im.height}"  # the saved picture is your full one, not the edited piece
+        if tasks is not None:
+            tasks.log("框内编辑：已把改好的框贴回原图（框外不变，边缘 32 像素融合，色调已对齐）。")
 
     cm_mode = (getattr(req, "color_match", "off") or "off").strip().lower()
     if cm_mode in ("reinhard", "mean"):

@@ -915,4 +915,8 @@ document.addEventListener('click', e => {
 });
 
 // Local: keep the outpaint editor on the first reference picture while that mode is open
-setInterval(() => { if (globalThis.state?.image?.submode === 'outpaint' && document.getElementById('opEditor')?.offsetParent) globalThis.TelaOutpaint?.sync(); }, 600);
+setInterval(() => {
+  const sub = globalThis.state?.image?.submode;
+  if (sub === 'outpaint' && document.getElementById('opEditor')?.offsetParent) globalThis.TelaOutpaint?.sync();
+  if ((sub === 'boxedit' || sub === 'layout') && document.getElementById(sub === 'layout' ? 'lbEditor' : 'beEditor')?.offsetParent) globalThis.TelaBoxes?.sync();
+}, 600);

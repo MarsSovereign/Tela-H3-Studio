@@ -48,6 +48,8 @@ Upstream license files and copyright notices are kept as they are. Every change 
 - **Takes and main line**: roll each segment as many times as you like and switch the main take at any time. Only the affected downstream segments re-render; switching back to an older take reuses the downstream takes made from it.
 - **Take lineage**: every take shows which takes of the neighbouring segments it continues from. You are told to re-render when a source take is deleted or the main line changes. Deleting a take can cascade to its descendants or keep them.
 - **Extra LoRA for continued segments**: the shared settings can name a LoRA that only continued segments get (not the first segment or hard cuts), e.g. the H3 Anti-Burn LoRA against the "burn" that builds up over a long chain; start at 0.5.
+- **In / out points**: each version can get an in / out point, or "End back 17 frames"; the film uses only that part and the next segment continues from the new out point; the original stays and Clear restores it. [Guide](./docs/guide/multiseg-in-out.md)
+- **Export a range**: Project ▾ → Export a range… joins only some segments.
 - **Seam colour matching**: all segments in one continuation chain are colour-matched to the first one.
 - **Seam frame interpolation**: RIFE redraws the frames around each continuation seam for a smoother transition.
 - **Output**: normally only the ticked segments render; "Export full video" joins every segment, colour-matches and interpolates the seams into one file.

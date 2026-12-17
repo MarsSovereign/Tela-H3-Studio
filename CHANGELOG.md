@@ -10,6 +10,8 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 ## Unreleased
 
 ### New
+- **多段 in / out points**: under each version's player, set the in or out point at the playhead, or press "End back 17 frames" when the ending goes wrong. The film uses only that part, and the next segment continues from the new out point on the next run (only it re-renders). The original clip is never touched: Clear brings the whole version back and the next segment returns to its earlier version from cache. Ends locked to a neighbour's frames cannot be cut.
+- **多段 export a range**: Project ▾ → Export a range… joins only, say, segments 2–4.
 - **Ideogram edit in a box** (image page, Pro mode): draw a box on your picture; only that part (with some room around it) goes to Ideogram 4.6, then it is pasted back with a soft edge and matched tone. Nothing outside the box changes, and the result keeps your picture's full size.
 - **Ideogram layout boxes** (new pictures): draw boxes on an empty frame and say what goes in each, or which words to write; they become placement sentences after your prompt.
 - **Ideogram rotate / outpaint** (image page, Pro mode): drag handles right on the picture to crop, turn it and add space on any side; Ideogram 4.6 paints the new area with AusBoss's Outpaint LoRA (in the Model Manager), then the original is put back over the kept part with a soft edge and the new area is tone-matched.

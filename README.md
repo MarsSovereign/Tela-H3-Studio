@@ -3,7 +3,7 @@
 **An open, easy-to-use web UI for [tela](https://github.com/sfumato-ai/tela), built for creators working on home GPUs.**
 Generate AI video with audio, images, and upscales locally: no node graphs to wire, just fill in the settings and render. It follows tela upstream closely and keeps adding features and optimizations.
 
-[![tela 0.5.22](https://img.shields.io/badge/tela-0.5.22-10B981)](https://github.com/sfumato-ai/tela/releases)
+[![tela 0.5.23](https://img.shields.io/badge/tela-0.5.23-10B981)](https://github.com/sfumato-ai/tela/releases)
 [![Models](https://img.shields.io/badge/models-MiniMax--H3%20·%20Ideogram%204.6%20·%20RelayVSR%20·%20SeedVR2-2563EB)](#supported-models)
 [![Language](https://img.shields.io/badge/UI-EN%20|%20简体%20|%20繁體-blue)](#language-support--多语言支持)
 [![Stars](https://img.shields.io/github/stars/MarsSovereign/Tela-WebUI?style=social)](https://github.com/MarsSovereign/Tela-WebUI)
@@ -91,7 +91,7 @@ Beginner / Pro workspaces; H3 video (text, image, multi-reference up to 9 images
 - **Disk Space**: 40 GB+ free space for models (4-bit Qwen3-VL & Viggle INT4 cut footprint roughly in half; existing ComfyUI models can be reused read-only via zero-space discovery in **Settings** / **Models**).
 - **System Memory**: On machines with 32 GB RAM or less, set a 45–65 GB Windows page file on SSD. The UI reads the real available commit memory and VRAM for live OOM protection.
 - **Python**: Python 3.9+ (portable Python 3.12 is downloaded automatically on first launch if missing).
-- **Tela Engine**: Download `tela-windows-x86_64-cu134.zip` (CUDA 13+ drivers) or `tela-windows-x86_64-cu128.zip` from [tela Releases](https://github.com/sfumato-ai/tela/releases) (or build upstream `main` for native **RelayVSR** / **SeedVR2** upscaling) and extract it. Best compatible with **tela v0.5.22** (backward compatible with `v0.5.1+` via automatic L0 version gating).
+- **Tela Engine**: Download `tela-windows-x86_64-cu134.zip` (CUDA 13+ drivers) or `tela-windows-x86_64-cu128.zip` from [tela Releases](https://github.com/sfumato-ai/tela/releases) (or build upstream `main` for native **RelayVSR** / **SeedVR2** upscaling) and extract it. Best compatible with **tela v0.5.23** (backward compatible with `v0.5.1+` via automatic L0 version gating).
 
 ## Installation
 

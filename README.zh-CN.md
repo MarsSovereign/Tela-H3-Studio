@@ -3,7 +3,7 @@
 **开放好用的 [tela](https://github.com/sfumato-ai/tela) 网页界面，专为用家用显卡做内容的创作者打造。**
 本地出 AI 视频、配音、生图、超分，不用连线拖节点，填好参数点一下就出片。项目一直紧跟 tela 上游更新，新增功能、持续优化。
 
-[![tela 0.5.22](https://img.shields.io/badge/tela-0.5.22-10B981)](https://github.com/sfumato-ai/tela/releases)
+[![tela 0.5.23](https://img.shields.io/badge/tela-0.5.23-10B981)](https://github.com/sfumato-ai/tela/releases)
 [![模型](https://img.shields.io/badge/模型-MiniMax--H3%20·%20Ideogram%204.6%20·%20RelayVSR%20·%20SeedVR2-2563EB)](#支持的模型)
 [![语言](https://img.shields.io/badge/界面-简体%20|%20繁體%20|%20EN-blue)](#多语言支持--language-support)
 [![Stars](https://img.shields.io/github/stars/MarsSovereign/Tela-WebUI?style=social)](https://github.com/MarsSovereign/Tela-WebUI)
@@ -91,7 +91,7 @@ Tela Studio 的**新手模式**和**专业模式**均支持简体中文、繁體
 - **磁盘空间**：预留 40GB 以上空间放模型（4-bit Qwen3-VL 与 Viggle INT4 体积均减半，且支持只读复用 ComfyUI 目录已有模型）。
 - **系统内存**：物理内存不超过 32GB 的电脑，建议把 Windows 虚拟内存设为 45GB–65GB（放在固态硬盘上），界面会自动读取本机真实可用提交内存给出防爆提醒。
 - **Python**：Python 3.9 以上。没装也没关系，首次启动会自动下载免安装版 Python 3.12。
-- **Tela 引擎**：到 [tela Releases](https://github.com/sfumato-ai/tela/releases) 下载 `tela-windows-x86_64-cu134.zip`（CUDA 13+ 驱动）或 `tela-windows-x86_64-cu128.zip` 并解压（若使用原生 **RelayVSR / SeedVR2** 超分，需使用最新 `tela main` 构建版）。最佳兼容 **tela v0.5.22**（通过严格 L0 版本门禁向后兼容 `v0.5.1+`）。
+- **Tela 引擎**：到 [tela Releases](https://github.com/sfumato-ai/tela/releases) 下载 `tela-windows-x86_64-cu134.zip`（CUDA 13+ 驱动）或 `tela-windows-x86_64-cu128.zip` 并解压（若使用原生 **RelayVSR / SeedVR2** 超分，需使用最新 `tela main` 构建版）。最佳兼容 **tela v0.5.23**（通过严格 L0 版本门禁向后兼容 `v0.5.1+`）。
 
 ## 安装
 

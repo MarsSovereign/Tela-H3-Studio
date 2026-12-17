@@ -153,16 +153,9 @@ def _build_update_local_meta(cfg: dict[str, Any], doctor: dict[str, Any] | None 
     pending_apply = paths["pending_file"].is_file()
     local_tela = (doctor or {}).get("tela_version") if isinstance(doctor, dict) else tela_ver_fn()
     tela_exists = (doctor or {}).get("tela_exists") if isinstance(doctor, dict) else tela_exe.is_file()
-    min_tela = (
-        str(cached.get("min_tela_version") or rec_tela)
-        if (cached and cached.get("update_available"))
-        else rec_tela
-    )
-    best_tela_eff = (
-        str(cached.get("best_tela_version") or best_tela)
-        if (cached and cached.get("update_available"))
-        else best_tela
-    )
+    # Local: independent fork — never take tela versions from an old cached upstream check (it said "best 0.5.8")
+    min_tela = rec_tela
+    best_tela_eff = best_tela
     tela_compat = evaluate_tela_compatibility(
         str(local_tela or ""),
         bool(tela_exists),
@@ -1763,6 +1756,9 @@ def get_update_status_service() -> dict[str, Any]:
     meta = app_attr("_build_update_local_meta", _build_update_local_meta)(cfg)
     cached = load_cached_check(root_dir, max_age_sec=0)
     if cached and cached.get("current_version") == studio_ver:
+        # Local: an old cached upstream check carries stale tela versions (e.g. "best 0.5.8"); use this fork's own
+        cached = {**cached, "best_tela_version": str(app_attr("BEST_TELA_VERSION", BEST_TELA_VERSION)),
+                  "min_tela_version": str(app_attr("RECOMMENDED_TELA_VERSION", RECOMMENDED_TELA_VERSION))}
         meta["last_check"] = app_attr("_enrich_update_check_response", _enrich_update_check_response)(cached, cfg)
     else:
         meta["last_check"] = None

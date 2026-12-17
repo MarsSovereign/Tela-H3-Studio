@@ -279,8 +279,20 @@
           ${refs.map(r => assetChip(r, null, 'pub')).join('')}
           <button type="button" class="sq-add" onclick="SeqUI.addPub()">+ 素材</button>
         </div>
-        <div class="sq-sub">公共音频/视频在每段里默认接着上一段用到的位置往后取，长度 = 该段时长；在段里点时间可单独改。</div>` : ''}
+        <div class="sq-sub">公共音频/视频在每段里默认接着上一段用到的位置往后取，长度 = 该段时长；在段里点时间可单独改。</div>
+        ${contLoraRow()}` : ''}
       </div>`;
+  }
+
+  // Local: a LoRA only the continued segments get (e.g. H3 Anti-Burn against "burn" building up clip after clip)
+  function contLoraRow() {
+    const cl = P.pub.contLora || { file: '', strength: 0.5 };
+    const loras = (appStatus?.models?.available_loras || []).filter(l => l.role !== 'codecopsd' && l.role !== 'dwd_adapter');
+    return `<div class="sq-row" title="只挂在接着上一段（或下一段）续写的段上，第一段和硬切的段不挂。用来压长视频越接越「烧」：脸部纹理越来越粗、画面越来越生硬。抗烧 LoRA 建议从 0.5 开始试">
+          <span class="sq-sub" style="white-space:nowrap;">续写段额外 LoRA</span>
+          <select class="sq-mini sq-lora-sel" style="flex:1;min-width:0;" onchange="SeqUI.set('contLoraFile', this.value, true)"><option value="">不挂</option>${loras.map(l => `<option value="${H(l.filename)}" ${cl.file === l.filename ? 'selected' : ''}>${H(l.filename)}</option>`).join('')}</select>
+          <input type="number" class="sq-mini mono" style="width:64px;" step="0.05" min="0" max="2" value="${H(cl.strength ?? 0.5)}" title="强度" onchange="SeqUI.set('contLoraStr', this.value, true)" />
+        </div>`;
   }
 
   function seamHtml(s, i) {
@@ -772,6 +784,8 @@
     set(k, v, quiet) {
       if (k === 'pubOpen') P.pub.open = v;
       else if (k === 'pubPrompt') P.pub.prompt = v;
+      else if (k === 'contLoraFile') P.pub.contLora = { ...(P.pub.contLora || { strength: 0.5 }), file: v };
+      else if (k === 'contLoraStr') P.pub.contLora = { ...(P.pub.contLora || { file: '' }), strength: Math.max(0, Math.min(2, Number(v) || 0)) };
       else P[k] = v;
       save(); if (!quiet) render();
     },
@@ -1238,7 +1252,9 @@
       if (forSubmit && !film) { P.segs.forEach(s => { if (s.run) { s.lastSig = sigOf(s); s.reroll = false; } }); save(); }
       const ui = JSON.parse(JSON.stringify(P));
       ui.segs.forEach(s => { delete s.out; });
-      return { project_id: P.projectId, project_name: P.name, keep_tail: !!P.keepTail, seam_color: P.seamColor !== false, seam_bridge: P.seamBridge !== false, segments: segs, ui, export_film: film };
+      const cl = P.pub.contLora;
+      return { project_id: P.projectId, project_name: P.name, keep_tail: !!P.keepTail,
+        cont_lora: cl && cl.file ? { file: cl.file, strength: Number(cl.strength ?? 0.5) } : null, seam_color: P.seamColor !== false, seam_bridge: P.seamBridge !== false, segments: segs, ui, export_film: film };
     },
     /** Gallery「复用参数」: restore a 多段 run exactly, or turn an old single-mode / storyboard task into segments. */
     fromParams(p) {

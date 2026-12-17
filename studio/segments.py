@@ -824,6 +824,9 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
     if not segs:
         raise RuntimeError("多段：至少需要 1 段")
     keep_tail = bool(seq.get("keep_tail", True))
+    cl_raw = seq.get("cont_lora") if isinstance(seq.get("cont_lora"), dict) else {}
+    cont_lora = ({"file": str(cl_raw.get("file") or "").strip(), "strength": float(cl_raw.get("strength") or 0.5), "mode": "auto"}
+                 if str(cl_raw.get("file") or "").strip() else None)  # extra LoRA for continued segments only
     base = req.model_copy(update={"seq": None, "seg_inject": None, "batch_count": 1})
     base_fp = {k: v for k, v in base.model_dump().items() if k not in ("prompt", "out_name", "seed", "batch_count",
                                                                         "batch_seed_mode", "shots", "ref_items",
@@ -890,11 +893,14 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
         # continued: smallest 17k+5 grid size that holds the locked frames + all requested new frames
         total = 17 * -(-(ch + ct + new_frames - 5) // 17) + 5 if cont else new_frames
         ov = dict(seg.get("overrides") or {})
-        fp = fingerprint({
+        fp_src = {
             "base": base_fp, "seg": {k: v for k, v in seg.items() if k not in ("run", "force", "reroll", "ui_snap", "name", "refs")},
             "refs": ref_fp, "audio_file": _file_stamp(apath) if apath else "", "prev": prev_fp if cont else "",
             "frames": [ch, ct, total] if bridge else [ctx, total], "ff": [_file_stamp(str(seg.get("first_frame") or "")), _file_stamp(str(seg.get("last_frame") or ""))],
-        })
+        }
+        if cont and cont_lora:  # only then, so earlier takes keep their fingerprint
+            fp_src["cont_lora"] = cont_lora
+        fp = fingerprint(fp_src)
         takes, active_key = seg_takes(manifest.get(sid) or {})
         takes = [t for t in takes if Path(str(t.get("raw") or "")).is_file()]
         active_t = next((t for t in takes if t["key"] == active_key), takes[-1] if takes else None)
@@ -943,6 +949,8 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
             for k in ("lora", "lora_strength", "lora_mode", "extra_loras", "sampler", "steps", "cfg", "knots", "shift", "seed"):
                 if k in ov and ov[k] not in (None, ""):
                     upd[k] = ov[k]
+            if cont and cont_lora:
+                upd["extra_loras"] = [*(upd.get("extra_loras") if "extra_loras" in upd else (base.extra_loras or [])), cont_lora]
             if reroll and ov.get("seed") in (None, ""):
                 upd["seed"] = random.randint(1, 2**31 - 1)  # 再抽一次: same params, new seed
             first = str(seg.get("first_frame") or "").strip()

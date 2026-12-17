@@ -5736,5 +5736,20 @@
   "模型、LoRA、采样、画布；素材、提示词和多段工程不动": "Model, LoRA, sampling, canvas; media, prompt and multi-segment project stay as they are",
   "已复用模型与采样设置（素材、提示词和工程保持不变）": "Reused model and sampling settings (media, prompt and project unchanged)",
   "RIFE 插帧（24 → 48 / 60 fps · 用 ComfyUI 的 RIFE）": "RIFE frame interpolation (24 → 48 / 60 fps · uses ComfyUI's RIFE)",
-  "插帧失败：": "Frame interpolation failed: "
+  "插帧失败：": "Frame interpolation failed: ",
+  "续写段额外 LoRA": "Extra LoRA for continued segments",
+  "不挂": "None",
+  "只挂在接着上一段（或下一段）续写的段上，第一段和硬切的段不挂。用来压长视频越接越「烧」：脸部纹理越来越粗、画面越来越生硬。抗烧 LoRA 建议从 0.5 开始试": "Only applied to segments that continue the previous (or next) one; the first segment and hard cuts do not get it. Use it against the \"burn\" that builds up over a long chain: faces get crunchier and the picture harsher. Start an anti-burn LoRA at 0.5",
+  "只挂在接着上一段": "Only applied to segments that continue the previous",
+  "或下一段": "or next",
+  "续写的段上": "one",
+  "第一段和硬切的段不挂": "the first segment and hard cuts do not get it",
+  "用来压长视频越接越": "use it against what builds up over a long chain",
+  "烧": "burn",
+  "脸部纹理越来越粗": "faces get crunchier",
+  "画面越来越生硬": "the picture gets harsher",
+  "抗烧": "anti-burn",
+  "建议从": "start at",
+  "开始试": "and adjust",
+  "续写段额外": "Extra for continued segments"
 }

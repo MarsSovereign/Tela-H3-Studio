@@ -17,6 +17,7 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 - **`--spectral`** speed-up option (tela 0.5.23).
 - **Character swap background reference**: a "background" extra image becomes an environment-only reference in the AI prompt.
 - 多段: the custom output name is used for segment clips.
+- 多段: an extra LoRA for continued segments only (shared settings), e.g. H3 Anti-Burn at 0.5.
 
 ### Fixed
 - Seam interpolation converts with the clip's colour matrix (BT.709 since tela 0.5.23), so redrawn frames no longer shift colour.

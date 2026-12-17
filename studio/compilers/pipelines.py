@@ -921,8 +921,8 @@ def compile_video_plan(
                     layer="L4",
                     severity="error",
                     hard=True,
-                    message="长视频分窗 (MultiDiffusion) 与 pi-H3 DWD 适配器引擎级互斥。",
-                    fix_label="关闭分窗 (单次直出)",
+                    message="pi-H3 DWD 适配器不能和分窗（MultiDiffusion）一起用：tela 的分窗不支持 DWD。要用 DWD 出长视频，请用「多段」一段段接着出。",  # Local
+                    fix_label="关闭分窗",
                     fix_patch={"window_mode": "off"},
                 )
             if eff_cfg > 1.0:
@@ -962,7 +962,7 @@ def compile_video_plan(
             layer="L4",
             severity="warn",
             hard=False,
-            message=f"提示词包含 {prompt_beats} 段 || 分窗符，但 pi-H3 DWD 模式不支持分窗，将整段一次直出；如需按段分窗请切换 LightX2V / Pika / CZX 流派。",
+            message=f"提示词包含 {prompt_beats} 段 || 分窗符，但 pi-H3 DWD 不支持分窗，会整段一次直出；要分段出长视频，请用「多段」（DWD 可以用），或切换 LightX2V / Pika / CZX 流派再分窗。",  # Local
             fix_label="切回 LightX2V 8步",
             fix_patch={"recipe_id": "builtin_lightx2v8"},
         )

@@ -5751,5 +5751,17 @@
   "抗烧": "anti-burn",
   "建议从": "start at",
   "开始试": "and adjust",
-  "续写段额外": "Extra for continued segments"
+  "续写段额外": "Extra for continued segments",
+  "不支持分窗": "does not support windowing",
+  "会整段一次直出": "so it renders in one pass",
+  "要分段出长视频": "for long videos in segments",
+  "可以用": "works",
+  "或切换": "or switch to",
+  "流派再分窗": "and use windowing",
+  "适配器不能和分窗": "adapter cannot be used with windowing",
+  "一起用": "together",
+  "的分窗不支持": "windowing does not support",
+  "出长视频": "for long videos",
+  "一段段接着出": "segment by segment",
+  "pi-H3 DWD 适配器不能和分窗（MultiDiffusion）一起用：tela 的分窗不支持 DWD。要用 DWD 出长视频，请用「多段」一段段接着出。": "The pi-H3 DWD adapter cannot be used with windowing (MultiDiffusion): tela's windowing does not support DWD. For long videos with DWD, use Multi-segment and continue segment by segment."
 }

@@ -98,6 +98,10 @@ def main():
                       ("color_transfer", "-color_trc"), ("color_range", "-color_range")):
         if s.get(key) and s[key] != "unknown":
             cmd += [flag, s[key]]
+    x264 = [f"{n}={s[k]}" for k, n in (("color_primaries", "colorprim"), ("color_transfer", "transfer"), ("color_space", "colormatrix"))
+            if s.get(k) and s[k] != "unknown"]
+    if x264:  # with a rawvideo input ffmpeg drops primaries/transfer unless x264 writes them itself
+        cmd += ["-x264-params", ":".join(x264)]
     cmd += [a.dst]
     enc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     ph, pw = (32 - h % 32) % 32, (32 - w % 32) % 32  # RIFE wants sizes divisible by 32 at scale 16

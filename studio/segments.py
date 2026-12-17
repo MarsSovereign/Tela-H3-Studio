@@ -97,6 +97,35 @@ def _file_stamp(p: str) -> str:
 
 # ----------------------------------------------------------------------------- media prep
 
+_TAG_FLAGS = (("color_space", "-colorspace"), ("color_primaries", "-color_primaries"),
+              ("color_transfer", "-color_trc"), ("color_range", "-color_range"))
+
+
+def _color_tags(ffmpeg: str, src: Any) -> list[str]:
+    """ffmpeg flags that keep src's colour tags on a re-encode (tela 0.5.23 tags its clips BT.709). Without them the
+    output is untagged and players / tela's own canvas reader may assume BT.601, shifting colours at every seam."""
+    if not src or not Path(str(src)).is_file():
+        return []
+    exe = Path(ffmpeg)
+    ffprobe = str(exe.with_name("ffprobe" + exe.suffix)) if exe.name.lower().startswith("ffmpeg") else "ffprobe"
+    try:
+        p = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=" + ",".join(k for k, _ in _TAG_FLAGS), "-of", "json", str(src)],
+                           capture_output=True, text=True, timeout=30)
+        s = (json.loads(p.stdout or "{}").get("streams") or [{}])[0]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    out: list[str] = []
+    for key, flag in _TAG_FLAGS:
+        v = str(s.get(key) or "")
+        if v and v != "unknown":
+            out += [flag, v]
+    # with a rawvideo input ffmpeg drops primaries/transfer unless x264 writes them itself
+    x264 = [f"{n}={s[k]}" for k, n in (("color_primaries", "colorprim"), ("color_transfer", "transfer"), ("color_space", "colormatrix"))
+            if str(s.get(k) or "") not in ("", "unknown")]
+    return out + (["-x264-params", ":".join(x264)] if x264 else [])
+
+
 def trim_media(ffmpeg: str, src: str, start: float | None, end: float | None, kind: str, cache_dir: Path) -> str:
     """Cut [start, end) of a video/audio ref into the project cache. Returns the original path when untrimmed."""
     s = float(start or 0.0)
@@ -116,7 +145,7 @@ def trim_media(ffmpeg: str, src: str, start: float | None, end: float | None, ki
     if kind == "audio":
         cmd += ["-vn", "-ac", "2", "-ar", "32000", str(out)]
     else:
-        cmd += ["-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", str(out)]
+        cmd += ["-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", *_color_tags(ffmpeg, src), "-c:a", "aac", "-b:a", "256k", str(out)]
     _run(cmd)
     return str(out)
 
@@ -210,7 +239,8 @@ def build_canvas_span(
         cmd += ["-filter_complex", ";".join(filt), "-map", "[v]", "-map", "[a]", "-c:a", "aac", "-b:a", "320k"]
     else:
         cmd += ["-filter_complex", ";".join(filt), "-map", "[v]"]
-    cmd += ["-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", "-frames:v", str(total), str(out)]
+    cmd += ["-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", *_color_tags(ffmpeg, (head or tail or (None,))[0]),
+            "-frames:v", str(total), str(out)]
     _run(cmd)
 
     def gray(r: float) -> str:
@@ -270,7 +300,7 @@ def trim_clip(ffmpeg: str, src: Path, out: Path, skip_frames: int, keep_seconds:
         cmd += ["-filter_complex", f"[0:v]{vf}[v];[0:a]{af}[a]", "-map", "[v]", "-map", "[a]", "-c:a", "aac", "-b:a", "256k"]
     else:
         cmd += ["-vf", vf]
-    cmd += ["-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", str(out)]
+    cmd += ["-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", *_color_tags(ffmpeg, src), str(out)]
     _run(cmd)
     return out
 
@@ -293,7 +323,7 @@ def _yuv_encoder(ffmpeg: str, src: Path, out: Path, w: int, h: int, has_audio: b
     cmd = [ffmpeg, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-"]
     if has_audio:
         cmd += ["-i", str(src), "-map", "0:v", "-map", "1:a", "-c:a", "copy"]
-    cmd += ["-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", str(out)]
+    cmd += ["-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", *_color_tags(ffmpeg, src), str(out)]
     return subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
@@ -472,7 +502,7 @@ def concat_clips(ffmpeg: str, ffprobe: str, clips: list[Path], out: Path) -> Pat
             parts.append(f"anullsrc=r=32000:cl=stereo,atrim=end={max(0.05, inf['frames'] / FPS):.6f}[a{i}]")
     parts.append("".join(f"[v{i}][a{i}]" for i in range(len(clips))) + f"concat=n={len(clips)}:v=1:a=1[v][a]")
     cmd += ["-filter_complex", ";".join(parts), "-map", "[v]", "-map", "[a]",
-            "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", str(out)]
+            "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", *_color_tags(ffmpeg, clips[0]), "-c:a", "aac", "-b:a", "256k", str(out)]
     _run(cmd)
     return out
 

@@ -75,7 +75,8 @@ def main():
         cmd += ["-i", a.src, "-map", "0:v", "-map", "1:a", "-c:a", "copy"]
     cmd += ["-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p"]
     if MATRIX == "bt709":  # keep tela 0.5.23's colour tags
-        cmd += ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+        cmd += ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+                "-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709"]  # raw input drops prim/trc otherwise
     cmd += [a.dst]
     enc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     window, i = {}, 0

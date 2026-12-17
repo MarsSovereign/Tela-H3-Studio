@@ -18,9 +18,11 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 - **Character swap background reference**: a "background" extra image becomes an environment-only reference in the AI prompt.
 - 多段: the custom output name is used for segment clips.
 - 多段: an extra LoRA for continued segments only (shared settings), e.g. H3 Anti-Burn at 0.5.
+- 多段 works with the pi-H3 DWD adapter (verified: continuation, seam colour matching, seam interpolation, full export). The DWD/windowing hint no longer suggests DWD is single-shot only.
 
 ### Fixed
 - Seam interpolation converts with the clip's colour matrix (BT.709 since tela 0.5.23), so redrawn frames no longer shift colour.
+- 多段 re-encodes (continuation canvas, trims, seam colour matching, joins, seam interpolation, frame interpolation) keep the source's colour tags; before, the full film and the canvas handed to tela came out untagged.
 - Pro card titles no longer squeeze into a vertical strip; the 多段 canvas header shows only the size.
 - The tela version hint no longer says "recommended 0.5.8".
 

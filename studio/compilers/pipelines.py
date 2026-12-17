@@ -2553,6 +2553,11 @@ def compile_image_plan(
         ideo_refs = [r.strip() for r in req.ref_images if r.strip()] or ([req.ref_image.strip()] if req.ref_image.strip() else [])
         if (req.canvas_path or "").strip():
             ideo_refs = [req.canvas_path.strip(), *ideo_refs]
+        _op = getattr(req, "outpaint", None)
+        if isinstance(_op, dict) and str(_op.get("src") or "").strip():  # Local: preview of a rotate + outpaint run
+            ideo_refs = ["<外扩画布>"]
+            req = req.model_copy(update={"snapback": "off", "extra_loras": [*(req.extra_loras or []),
+                                         {"file": _lx.OUTPAINT_LORA, "strength": float(_op.get("strength") or 0.5)}]})
         ideo_vplan = app_attr("evaluate_vram_and_window", evaluate_vram_and_window)(
             vram_total_gb=vram_gb, vram_free_gb=vram_free_gb, commit_avail_gb=commit_avail_gb, ckpt_precision="int8",
             dit_quant="auto", width=tw, height=th, frames=1, is_image=True, is_swap=False, has_video_ref=False,

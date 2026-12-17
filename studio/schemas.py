@@ -326,6 +326,7 @@ class PromptItemReq(MigratedModel):
 
 class ImageGenReq(CommonGenMixin, PromptInpaintMixin):
     image_submode: str = "standard"  # standard | inpaint
+    outpaint: dict[str, Any] | None = None  # Local: Ideogram rotate + outpaint {src, rotate, crop, pad, megapixels, strength}
     lora: str = "none"
     image_vae: str = "auto"  # auto | off | <filename>
     snapback: str = "auto"  # Local: Ideogram edits — auto | on | off

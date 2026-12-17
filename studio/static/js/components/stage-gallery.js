@@ -861,7 +861,8 @@ export function applyMetaParamsToWorkspace(kind, rawParams, opts = {}) {
     state.image.maskUrl = _restoreUploadUrl(p.mask_path);
     renderInpaintDrops('image');
     if (p.image_submode != null || p.canvas_path != null) {
-      setImgSubmode(['standard', 'inpaint'].includes(p.image_submode) ? p.image_submode : 'standard');
+      setImgSubmode(p.outpaint ? 'outpaint' : (['standard', 'inpaint'].includes(p.image_submode) ? p.image_submode : 'standard'));  // Local: outpaint
+      if (p.outpaint) globalThis.TelaOutpaint?.restore(p.outpaint);
     }
     if (p.denoise != null) syncInpaintField('image', 'denoise', p.denoise);
     if (p.mask_grow != null) syncInpaintField('image', 'maskGrow', p.mask_grow);

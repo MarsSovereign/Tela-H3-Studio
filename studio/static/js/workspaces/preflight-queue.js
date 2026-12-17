@@ -711,8 +711,10 @@ function _pqBuildImagePayload() {
   const isPro = mode === 'pro';
   const imgSub = state.image.submode || 'standard';
   const isImgInpaint = imgSub === 'inpaint';
+  const outpaint = isPro && imgSub === 'outpaint' ? (globalThis.TelaOutpaint?.spec() || null) : null;  // Local
   return {
-    image_submode: imgSub,
+    image_submode: imgSub === 'outpaint' ? 'standard' : imgSub,
+    outpaint,
     checkpoint: isPro ? document.getElementById('piCkpt').value : 'auto',
     lora: state.image.lora, lora_strength: state.image.loraStr,
     lora_enabled: globalThis.telaLoraOn?.('piLoraOn') ?? true,  // Local: LoRA switch

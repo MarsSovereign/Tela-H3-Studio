@@ -10,6 +10,7 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 ## Unreleased
 
 ### New
+- **Ideogram rotate / outpaint** (image page, Pro mode): drag handles right on the picture to crop, turn it and add space on any side; Ideogram 4.6 paints the new area with AusBoss's Outpaint LoRA (in the Model Manager), then the original is put back over the kept part with a soft edge and the new area is tone-matched.
 - **tela 0.5.23**: recommended version; Mie-Tela runtime updated too. Fixes the Windows VRAM floor (≈13.8 GB cap on 16 GB cards) and LoRAs with full-width AdaLN keys on curve-form checkpoints.
 - **RIFE frame interpolation** on the upscale page (24 → 48 / 60 fps), results in the gallery with the before/after view.
 - **LoRA on/off switches** for main, secondary and every extra LoRA; switched-off LoRAs stay in the params.

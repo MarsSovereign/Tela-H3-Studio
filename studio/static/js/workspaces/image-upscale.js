@@ -42,10 +42,12 @@ function _iuGetI18n() {
 /* ================= IMAGE GEN WORKSPACE ================= */
 
 export function setImgSubmode(sub) {
-  state.image.submode = sub === 'inpaint' ? 'inpaint' : 'standard';
+  state.image.submode = ['inpaint', 'outpaint'].includes(sub) ? sub : 'standard';  // Local: + outpaint (Ideogram)
   document.querySelectorAll('#bImgSubSeg .seg-item, #pImgSubSeg .seg-item').forEach(b => b.classList.toggle('active', b.dataset.val === state.image.submode));
   document.getElementById('bi-inp-box')?.classList.toggle('hidden', state.image.submode !== 'inpaint');
   document.getElementById('pi-inp-box')?.classList.toggle('hidden', state.image.submode !== 'inpaint');
+  document.getElementById('pi-op-box')?.classList.toggle('hidden', state.image.submode !== 'outpaint');
+  if (state.image.submode === 'outpaint') globalThis.TelaOutpaint?.sync();
   if (state.image.submode === 'inpaint' && state.image.lora === 'none') state.image.lora = 'auto';
   else if (state.image.submode === 'standard' && state.image.lora === 'auto') state.image.lora = 'none';
   updateImgEngineBadge();

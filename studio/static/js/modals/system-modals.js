@@ -441,6 +441,11 @@ export function renderModelManager() {
       sub: '0.6G · 社区 LMS 锐度微调版 · 边缘更清晰 (v0.5.20+)',
       ids: ['latent_upscaler_lms_v01']
     },
+    {  // Local: AusBoss's Ideogram outpaint LoRA
+      id: 'ideogram_outpaint_lora', title: 'Ideogram 4.6 外扩 LoRA（AusBoss）',
+      sub: '0.2G · 生图页「旋转 / 外扩」要用 · Civitai：civitai.com/models/3083965',
+      ids: ['lora_ideogram_outpaint']
+    },
     {
       id: 'controlnet_v2', title: 'Fun ControlNet-Union v2',
       sub: '4.2G · 骨骼 / 深度 / Canny 结构控制 (INT8 · v0.5.20+)',

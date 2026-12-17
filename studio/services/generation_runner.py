@@ -574,7 +574,24 @@ def _worker_gen_image(
         refs = [req.ref_image.strip()]
     refs = refs[:9]
 
+    # Local: Ideogram rotate + outpaint — the padded canvas becomes the only reference, with the Outpaint LoRA
+    op = getattr(req, "outpaint", None) if _lx.is_ideogram_ckpt(req.checkpoint) else None
+    op_files = None
+    if isinstance(op, dict) and str(op.get("src") or "").strip():
+        import tempfile
+        if not any(l["filename"] == _lx.OUTPAINT_LORA for l in _lx.ideogram_scan(cfg)["loras"]):
+            raise RuntimeError(f"外扩需要 AusBoss 的外扩 LoRA（{_lx.OUTPAINT_LORA}），请先在「模型管家」下载")
+        op_files = _lx.outpaint_prepare(op, tempfile.mkdtemp(prefix="tela_outpaint_"))
+        refs, size = [op_files["canvas"]], op_files["size"]
+        extra = [x for x in (run_req.extra_loras or []) if str((x or {}).get("file") or "") != _lx.OUTPAINT_LORA]
+        extra.append({"file": _lx.OUTPAINT_LORA, "strength": float(op.get("strength") or 0.5)})
+        run_req = run_req.model_copy(update={"ref_images": refs, "ref_image": "", "aspect": "custom", "size": size,
+                                             "snapback": "off", "image_submode": "standard", "canvas_path": "",
+                                             "extra_loras": extra, "outpaint": None})
+
     prompt = req.prompt.strip()
+    if op_files:  # the LoRA was trained on this one prompt; the user's sentence goes after it
+        prompt = f"{_lx.OUTPAINT_PROMPT} {prompt}".strip()
     if not prompt and (req.image_submode or "").strip().lower() == "inpaint" and req.facefix:
         prompt = "Restore crisp natural facial details matching surrounding skin tone and lighting"
     ideo = _lx.is_ideogram_ckpt(req.checkpoint)  # Local: Ideogram reads plain "the first image" wording, no <Picture n>
@@ -624,6 +641,10 @@ def _worker_gen_image(
     if rc != 0 or not out_path.is_file():
         err = tasks.last_tela_error() if tasks is not None else ""
         raise RuntimeError(f"生图失败：{err or '请点击上方日志查看详情'}")
+    if op_files:  # Local: your own pixels back over the kept part
+        _lx.outpaint_stitch(out_path, op_files["canvas"], op_files["keep"])
+        if tasks is not None:
+            tasks.log("外扩：已把原图贴回保留区（边缘 24 像素融合，新画部分对齐色调）。")
 
     cm_mode = (getattr(req, "color_match", "off") or "off").strip().lower()
     if cm_mode in ("reinhard", "mean"):

@@ -913,3 +913,6 @@ document.addEventListener('DOMContentLoaded', () => {
 document.addEventListener('click', e => {
   document.querySelectorAll('.reuse-wrap.open').forEach(w => { if (!w.contains(e.target)) w.classList.remove('open'); });
 });
+
+// Local: keep the outpaint editor on the first reference picture while that mode is open
+setInterval(() => { if (globalThis.state?.image?.submode === 'outpaint' && document.getElementById('opEditor')?.offsetParent) globalThis.TelaOutpaint?.sync(); }, 600);

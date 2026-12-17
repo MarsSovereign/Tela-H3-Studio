@@ -751,6 +751,81 @@ def interp_cmd(req, cfg, out_path: str) -> tuple[list[str], str]:
     return cmd, ""
 
 
+# ------------------------------------------------------------------ Ideogram 4.6 rotate + outpaint
+# Idea and recipe from AusBoss's "Ideogram 4.6 Dev Rotate + Outpaint" workflow (ausboss-nodes, MIT): turn → crop → pad
+# with #808080, canvas at ~1.4 MP (32-px steps), his Outpaint LoRA at 0.5 with the one prompt it was trained on, then
+# your own pixels go back over the kept part with a 24 px blend and the new area's tone matched. Our own code.
+OUTPAINT_PROMPT = ("Outpaint the image: replace the solid gray areas with a seamless continuation of the scene, "
+                   "keeping the existing picture unchanged.")
+OUTPAINT_LORA = "ideogram-4.6-dev-outpaint.safetensors"
+OUTPAINT_FILL = (128, 128, 128)
+
+
+def outpaint_prepare(spec: dict, work_dir) -> dict:
+    """Build the padded canvas and the kept-area mask from {src, rotate, crop{x,y,w,h}, pad{l,t,r,b}, megapixels}.
+    rotate is clockwise degrees; crop is in the turned picture's pixels; pad is added around the cropped picture."""
+    from PIL import Image
+    src = str(spec.get("src") or "").strip()
+    if not src or not Path(src).is_file():
+        raise RuntimeError("外扩：找不到要处理的图片")
+    im = Image.open(src).convert("RGB")
+    keep = Image.new("L", im.size, 255)
+    rot = float(spec.get("rotate") or 0.0)
+    if abs(rot) > 1e-3:
+        im = im.rotate(-rot, resample=Image.BICUBIC, expand=True, fillcolor=OUTPAINT_FILL)
+        keep = keep.rotate(-rot, resample=Image.BILINEAR, expand=True, fillcolor=0)
+    c = spec.get("crop") or {}
+    if c and float(c.get("w") or 0) > 0 and float(c.get("h") or 0) > 0:
+        x0 = max(0, int(round(float(c.get("x") or 0)))); y0 = max(0, int(round(float(c.get("y") or 0))))
+        x1 = min(im.width, x0 + int(round(float(c["w"])))); y1 = min(im.height, y0 + int(round(float(c["h"]))))
+        if x1 - x0 >= 16 and y1 - y0 >= 16:
+            im, keep = im.crop((x0, y0, x1, y1)), keep.crop((x0, y0, x1, y1))
+    p = spec.get("pad") or {}
+    pl, pt, pr, pb = (max(0, int(round(float(p.get(k) or 0)))) for k in ("l", "t", "r", "b"))
+    W, H = im.width + pl + pr, im.height + pt + pb
+    canvas = Image.new("RGB", (W, H), OUTPAINT_FILL)
+    canvas.paste(im, (pl, pt))
+    mask = Image.new("L", (W, H), 0)
+    mask.paste(keep, (pl, pt))
+    mp = min(2.0, max(0.5, float(spec.get("megapixels") or 1.4)))
+    s = (mp * 1_000_000 / (W * H)) ** 0.5
+    w2, h2 = (max(256, min(4096, int(round(v * s / 32.0)) * 32)) for v in (W, H))
+    canvas, mask = canvas.resize((w2, h2), Image.LANCZOS), mask.resize((w2, h2), Image.BILINEAR)
+    work = Path(work_dir)
+    work.mkdir(parents=True, exist_ok=True)
+    cp, mpth = work / "outpaint_canvas.png", work / "outpaint_keep.png"
+    canvas.save(cp)
+    mask.save(mpth)
+    return {"canvas": str(cp), "keep": str(mpth), "size": f"{w2}x{h2}", "padded": bool(pl or pt or pr or pb or abs(rot) > 1e-3)}
+
+
+def outpaint_stitch(result_path, canvas_path, keep_path, feather: int = 24) -> None:
+    """Put the kept pixels back: match the painted area's tone to the kept picture (per-channel gain/offset measured on
+    the kept area), then blend the original back in, fully inside the kept area and ramping over `feather` px at its edge."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    canvas = Image.open(canvas_path).convert("RGB")
+    res = Image.open(result_path).convert("RGB")
+    if res.size != canvas.size:
+        res = res.resize(canvas.size, Image.LANCZOS)
+    keep = Image.open(keep_path).convert("L")
+    k = np.asarray(keep, np.float32) / 255.0
+    c = np.asarray(canvas, np.float32)
+    r = np.asarray(res, np.float32)
+    inner = k > 0.98
+    if inner.sum() > 1000:
+        for ch in range(3):
+            cm, cs = c[..., ch][inner].mean(), c[..., ch][inner].std() + 1e-3
+            rm, rs = r[..., ch][inner].mean(), r[..., ch][inner].std() + 1e-3
+            g = float(np.clip(cs / rs, 0.8, 1.25))
+            r[..., ch] = (r[..., ch] - rm) * g + rm + float(np.clip(cm - rm, -25.0, 25.0))  # a nudge, never a recolour
+    # ramp: 0 at the kept edge → 1 about `feather` px inside it
+    blur = np.asarray(keep.point(lambda v: 255 if v >= 250 else 0).filter(ImageFilter.GaussianBlur(max(1, feather / 2))), np.float32) / 255.0
+    a = np.clip((blur - 0.5) * 2.0, 0.0, 1.0)[..., None]
+    out = c * a + r * (1.0 - a)
+    Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8)).save(result_path)
+
+
 def is_upscale_only(cmd: list[str]) -> bool:
     """A standalone/second-stage upscale run (tela render -i X --upscaler ..., no prompt): nothing worth previewing."""
     return "--upscaler" in cmd and "--prompt" not in cmd
@@ -773,6 +848,8 @@ def with_preview_scale(cmd: list[str]) -> list[str]:
 
 __all__ = [
     "is_upscale_only",
+    "outpaint_prepare",
+    "outpaint_stitch",
     "is_rife",
     "interp_cmd",
     "apply_lora_switches",

@@ -12,6 +12,7 @@ This repository is built on [panxxpan/Tela-H3-Studio](https://github.com/panxxpa
 
 Thanks to **Shawll ([panxxpan](https://github.com/panxxpan))** for creating Tela Studio. The UI skeleton, task queue, model scanning and parameter panels of this fork all come from that work; this fork would not exist without it.
 Thanks also to [Sfumato AI](https://github.com/sfumato-ai) for open-sourcing the tela engine.
+The image page's Rotate / Outpaint follows **[AusBoss](https://github.com/ausboss)**'s Ideogram 4.6 outpaint workflow and drag-handle editor ([ausboss-nodes](https://github.com/ausboss/ComfyUI-AusBoss), MIT) and uses his [Outpaint LoRA](https://civitai.com/models/3083965). The editor here is our own, smaller rewrite.
 
 ## License
 
@@ -30,6 +31,7 @@ Upstream license files and copyright notices are kept as they are. Every change 
 
 - `studio/segments.py`, `studio/seq_bridge.py`: multi-segment video backend
 - `studio/seq_interp.py`: whole-clip RIFE frame interpolation
+- `studio/static/outpaint-editor.js`: drag-handle editor for Ideogram rotate / outpaint
 - `studio/local_ext.py`, `studio/routes/local_routes.py`: this fork's backend extensions
 - `studio/claude_code.py`: prompt writing through Claude Code
 - `studio/static/mars-local.js`, `mars-local.css`, `segments.js`, `segments.css`: frontend extensions

@@ -2973,6 +2973,10 @@ def compile_upscale_plan(
             message=f"找不到输入文件：{in_raw}",
         )
 
+    if _lx.is_refvsr(req):  # Local: TaoMate-RefVSR 2K = an H3 render with the RefVSR LoRA + upsampler over --canvas
+        return _compile_refvsr_plan(req, cfg, doc, ctx, scan_up, ram_flags_up, conflicts, in_raw,
+                                    out_path_str=out_path_str, is_preview=is_preview)
+
     up_choice = (req.upscaler or "relayvsr").strip()
     if up_choice.lower() in ("", "off", "none"):
         up_choice = "relayvsr"
@@ -3080,6 +3084,92 @@ def compile_upscale_plan(
             "commit_tight": False,
             "use_window": False,
         },
+        conflicts=conflicts,
+    )
+
+
+def _compile_refvsr_plan(req, cfg, doc, ctx, scan, ram_flags, conflicts, in_raw, *, out_path_str, is_preview):
+    """Local: TaoMate-RefVSR 2K upscale (tela 0.5.24). The base is whatever H3 checkpoint the user picked (no name
+    filter: community bases are often unnamed or hybrid); tela picks up the RefVSR mode from the upsampler itself."""
+    def _err(cid: str, msg: str) -> None:
+        _add_conflict(conflicts, cid=cid, layer="L1", severity="error", hard=True, message=msg)
+
+    tela_ver = ctx.tela_ver
+    if tela_ver and not tela_version_at_least(tela_ver, (0, 5, 24)):
+        _err("refvsr_needs_0524", f"RefVSR 2K 超分需要 tela 0.5.24（当前 {tela_ver}）")
+    if in_raw and not _is_video_path(in_raw):
+        _err("refvsr_video_only", "RefVSR 2K 超分只能处理视频")
+    res_spec_fn = app_attr("resolve_model_cli_spec", resolve_model_cli_spec)
+    ckpt = (getattr(req, "refvsr_checkpoint", "") or "").strip()
+    if not ckpt and not is_preview:
+        _err("refvsr_ckpt_missing", "请选择 RefVSR 用的 H3 底座")
+    cli_ckpt = res_spec_fn(ckpt, scan.get("available_dit", [])) if ckpt else "<checkpoint>"
+    ups = scan.get("available_refvsr_upsamplers") or []
+    if not ups and not is_preview:
+        _err("refvsr_upsampler_missing", "缺少 RefVSR 放大器（模型管家 → TaoMate-RefVSR 2K 超分 · 放大器）")
+    adapters = scan.get("available_refvsr_adapters") or []
+    if not adapters and not is_preview:
+        _err("refvsr_adapter_missing", "缺少 RefVSR 适配 LoRA（模型管家 → TaoMate-RefVSR 2K 超分 · 适配 LoRA）")
+    cli_adapter = adapters[0]["abs_path"] if adapters else "<adapter>"
+    prompt = (getattr(req, "refvsr_prompt", "") or "").strip()
+    if not prompt and not is_preview:
+        _err("refvsr_prompt_missing", "RefVSR 需要一段描述画面的提示词")
+
+    ckpt_low = cli_ckpt.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    dq = "nvfp4" if "nvfp4" in ckpt_low else ("w4a8" if "int4" in ckpt_low else ("bf16" if "bf16" in ckpt_low else "int8"))
+    cli_te = _resolve_auto_text_encoder_cli(scan, ctx.models_dir, ctx.text_quant, ctx.text_int4)
+    cli_vvae = _resolve_effective_video_vae_cli(scan, ctx.models_dir)
+    cli_avae = _resolve_nested_catalog_vae(scan, "audio_vae_fp32", ctx.models_dir)
+
+    vram_gb, vram_free_gb = ctx.vram_gb, ctx.vram_free_gb
+    safe_vram_gb = app_attr("compute_safe_vram_gb", compute_safe_vram_gb)(vram_total_gb=vram_gb, vram_free_gb=vram_free_gb)
+    vram_budget, vram_budget_gb, _, resolved_bmode = app_attr("_compute_streaming_budget", _compute_streaming_budget)(
+        vram_gb, safe_vram_gb, ctx.policy, 11.2, vram_free_gb=vram_free_gb,
+        vram_budget_mode=str(cfg.get("vram_budget_mode") or "recommended"),
+        vram_budget_custom_gb=float(cfg.get("vram_budget_custom_gb") or 0.0), tela_version=tela_ver,
+    )
+    cmd: list[str] = [str(app_attr("TELA_EXE", TELA_EXE)), "render",
+                      *app_attr("_device_cli_flags", _device_cli_flags)(doc, cfg),
+                      "--checkpoint", cli_ckpt, "--quant", f"dit={dq}"]
+    if cli_te:
+        cmd += ["--text-encoder", cli_te]
+    if cli_vvae:
+        cmd += ["--video-vae", cli_vvae, "--video-vae-decode", cli_vvae]
+    if cli_avae:
+        cmd += ["--audio-vae", cli_avae]
+    # pre-quantized INT4 / NVFP4 bases can't fold a LoRA (tela asks for :branch)
+    cmd += ["--lora", f"{cli_adapter}:1.0" + (":branch" if dq in ("w4a8", "nvfp4") else ""),
+            "--latent-upscaler", _lx.refvsr_upscaler_spec(ups[0]["abs_path"] if ups else "<upsampler>", req),
+            "--spark", "on", "--canvas", in_raw or "<input_video>"]
+    ref = (getattr(req, "refvsr_ref", "") or "").strip()
+    if ref:
+        cmd += ["--ref", ref]
+    cmd += ctx.models_args
+    if vram_budget:
+        cmd += ["--vram-budget", vram_budget]
+    cmd += ram_flags
+    if ctx.gpu_limit >= 10:
+        cmd += ["--gpu-limit", f"{ctx.gpu_limit}%"]
+    seed = int(req.seed if req.seed is not None else -1)
+    cmd += ["--seed", str(seed)]
+    crf_val = max(0, min(51, int(req.crf if req.crf is not None else 16)))
+    if crf_val != 16:
+        cmd += ["--crf", str(crf_val)]
+    extra_tokens = parse_extra_cli_args(req.extra_args)
+    conflicts.extend(_audit_extra_cli_args(extra_tokens, ctx.gpu_cc, tela_version=tela_ver))
+    cmd += extra_tokens
+    if "--preview" not in cmd:
+        cmd += ["--preview", _lx.preview_value(cfg)]
+    cmd += ["--prompt", prompt or "<prompt>", "-o", out_path_str]
+    return _build_compiled_plan_envelope(
+        cmd=cmd, cmd_display=_format_cmd_display(cmd),
+        effective={"upscaler": "refvsr", "upscaler_family": "RefVSR", "scale": 2.0, "vram_budget": vram_budget,
+                   "gpu_limit": ctx.gpu_limit, "gpu_device": int(doc.get("gpu_device") or 0),
+                   "gpu_count": int(doc.get("gpu_count") or 1)},
+        vram_plan={"level": "ok", "summary": "RefVSR 2K 超分 (2×)" + (f" · 显存安全线 {vram_budget}" if vram_budget else ""),
+                   "vram_total_gb": vram_gb, "vram_free_gb": vram_free_gb, "safe_budget_gb": safe_vram_gb,
+                   "vram_budget": vram_budget, "vram_budget_gb": vram_budget_gb, "vram_budget_mode": resolved_bmode,
+                   "commit_tight": False, "use_window": False},
         conflicts=conflicts,
     )
 

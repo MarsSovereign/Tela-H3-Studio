@@ -682,6 +682,12 @@ export function applyMetaParamsToWorkspace(kind, rawParams, opts = {}) {
     if (p.tile_overlap != null) syncUpscaleField('tileOverlap', p.tile_overlap);
     if (p.noise != null) syncUpscaleField('noise', p.noise);
     if (p.interp_fps != null) syncUpscaleField('interpFps', p.interp_fps);  // Local: RIFE
+    if (p.refvsr_checkpoint != null) {  // Local: RefVSR 2K
+      syncUpscaleField('rvCkpt', p.refvsr_checkpoint); syncUpscaleField('rvPrompt', p.refvsr_prompt || '');
+      syncUpscaleField('rvRef', p.refvsr_ref || ''); syncUpscaleField('rvSteps', p.refvsr_steps || 2);
+      syncUpscaleField('rvDenoise', p.refvsr_denoise || 0.5);
+      if (typeof renderRefvsrPanel === 'function') renderRefvsrPanel();
+    }
     if (p.crf != null && document.getElementById('puCrf')) document.getElementById('puCrf').value = p.crf;
     _sgSetIfOpt('puPixFmt', p.pix_fmt || 'yuv420p', 'yuv420p');
     if (p.seed != null && document.getElementById('puSeed')) document.getElementById('puSeed').value = p.seed;

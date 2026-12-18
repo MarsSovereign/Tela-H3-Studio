@@ -799,6 +799,23 @@ def apply_lora_switches(req):
     return req.model_copy(update=upd) if upd and hasattr(req, "model_copy") else req
 
 
+def is_refvsr(req) -> bool:
+    return str(getattr(req, "upscaler", "") or "").strip().lower() == "refvsr"
+
+
+def refvsr_upscaler_spec(path: str, req) -> str:
+    """`--latent-upscaler` value for TaoMate-RefVSR: x2, plus steps / denoise only when not tela's defaults (2 / 0.5)."""
+    spec = f"{path}:x2"
+    steps = int(getattr(req, "refvsr_steps", 2) or 2)
+    if steps == 1:
+        spec += ":steps=1"
+    d = float(getattr(req, "refvsr_denoise", 0.5) or 0.5)
+    d = max(0.05, min(1.0, d))
+    if abs(d - 0.5) > 1e-6:
+        spec += f":denoise={d:g}"
+    return spec
+
+
 def is_rife(req) -> bool:
     return str(getattr(req, "upscaler", "") or "").strip().lower() == "rife"
 
@@ -1029,6 +1046,8 @@ __all__ = [
     "box_edit_prepare",
     "box_edit_stitch",
     "layout_prompt",
+    "is_refvsr",
+    "refvsr_upscaler_spec",
     "is_rife",
     "interp_cmd",
     "apply_lora_switches",

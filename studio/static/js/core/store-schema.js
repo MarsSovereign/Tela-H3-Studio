@@ -122,7 +122,8 @@ export const state = {
     inputPath: '', inputUrl: '', inputName: '', inputMediaType: '', inputMeta: null,
     upscaler: 'relayvsr', scale: 2, quant: 'int8',
     detail: 1.0, interval: 15, colorFix: 'lab', batchSize: 0, overlap: 2, tile: 0, tileOverlap: 64, noise: 1.0,
-    outName: '', batchCount: 1, batchSeedMode: 'random'
+    outName: '', batchCount: 1, batchSeedMode: 'random',
+    rvCkpt: '', rvPrompt: '', rvRef: '', rvRefName: '', rvSteps: 2, rvDenoise: 0.5  // Local: RefVSR 2K
   }
 };
 

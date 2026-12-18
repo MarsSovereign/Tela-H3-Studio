@@ -86,6 +86,7 @@ Upstream license files and copyright notices are kept as they are. Every change 
 - **Spectral speed-up**: the sampling settings can turn on tela's `--spectral` (coarse-to-fine, about 1.1–1.2× faster; tela 0.5.24's `speed` setting adds about 7–10% with references); it is left out with samplers it doesn't support.
 - **LiteCa step cache**: pick `liteca` (tela 0.5.24) in the step cache; about 1.7× faster with euler-type samplers at 10+ steps.
 - **NVENC output**: Settings → output video encoding auto / h264_nvenc uses tela 0.5.24's NVENC encoder.
+- **RefVSR 2K upscale**: pick "RefVSR 2K" as the upscale engine (tela 0.5.24), choose any H3 base, write a prompt, optionally add a reference picture, and the video goes to 2×; the adapter LoRA and upsampler are in the Model Manager.
 - **Background reference for character swap**: an extra swap image tagged "background" is written into the AI prompt as an environment-only reference (not a character); background, lighting and colour follow it while `<Video 1>` supplies framing, camera and motion.
 - **Before/after upscale compare**: the upscale stage switches between "Result / Side by side / Drag curtain", with both videos playing in sync. Comparison is available when the source file is inside `outputs/`.
 - **Dialogue helper**: video prompts, the expanded editor and every multi-segment prompt have a "+ Dialogue" button that inserts `(S1) says: <d>[Chinese] …</d>`; click again for the next speaker. Each speaker's lines get their own background colour.

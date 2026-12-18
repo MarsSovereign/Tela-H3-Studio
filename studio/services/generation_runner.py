@@ -1499,7 +1499,7 @@ def _worker_gen_upscale(
     if _lx.is_rife(req):  # Local: RIFE frame interpolation (ComfyUI's python), saved like an upscale result
         return _worker_interp(req, cfg, doc, in_p, ts)
     is_relay = "relay" in (req.upscaler or "").lower()
-    eng_tag = "relayvsr" if is_relay else "seedvr2"
+    eng_tag = "relayvsr" if is_relay else ("refvsr" if _lx.is_refvsr(req) else "seedvr2")  # Local: RefVSR
     auto_name = f"up_{eng_tag}_{ts}_{float(req.scale or 2.0):g}x{ext}"
     out_path, out_rel, out_url = _resolve_worker_output_target("upscales", req.out_name, auto_name, ext)
 
@@ -1663,6 +1663,8 @@ def _render_task_base_title(kind: str, req: Any) -> str:
         return "生成超清图像"
     if kind == "upscale" and _lx.is_rife(req):  # Local
         return f"RIFE 插帧 (→ {int(getattr(req, 'interp_fps', 60) or 60)} fps)"
+    if kind == "upscale" and _lx.is_refvsr(req):  # Local
+        return "RefVSR 2K 超分 (2×)"
     if kind == "upscale":
         eng = "RelayVSR" if "relay" in str(getattr(req, "upscaler", "")).lower() else "SeedVR2"
         sc = float(getattr(req, "scale", 2.0) or 2.0)

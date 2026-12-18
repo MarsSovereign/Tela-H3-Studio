@@ -161,6 +161,8 @@ def scan_models_directory(
         "available_upscalers": [],
         "available_upscaler_vaes": [],
         "available_latent_upscalers": [],
+        "available_refvsr_upsamplers": [],  # Local: TaoMate-RefVSR (tela 0.5.24)
+        "available_refvsr_adapters": [],
         "available_controlnets": [],
         "available_dials": [],
         "available_refmods": [],
@@ -417,6 +419,10 @@ def scan_models_directory(
                 result["available_loras"].append(rec)
                 if lh["is_dwd_adapter"]:
                     result["available_dwd_adapters"].append(rec)
+            elif lh.get("refvsr_adapter"):  # Local: RefVSR 2K only, kept out of the LoRA lists
+                seen_loras.add(dedupe_key)
+                result["available_refvsr_adapters"].append({"filename": rel_name, "abs_path": str(p),
+                                                             "size_gb": round(p.stat().st_size / (1024**3), 2)})
             elif lh["is_h3_family"] and lh["reason"]:
                 result["incompatible_dit"].append({
                     "filename": f"loras/{rel_name}",
@@ -588,6 +594,11 @@ def scan_models_directory(
             if not lh.get("is_latent_upscaler"):
                 continue
             rel_lu = p.name if p.parent == lu_dir else str(p.relative_to(lu_dir)).replace("\\", "/")
+            if lh["valid"] and lh.get("refvsr"):  # Local: kept out of the 二采 list
+                seen_lu.add(lkey)
+                result["available_refvsr_upsamplers"].append({"filename": rel_lu, "abs_path": str(p),
+                                                               "size_gb": round(p.stat().st_size / (1024**3), 2)})
+                continue
             if lh["valid"]:
                 seen_lu.add(lkey)
                 is_lms = "lms" in rel_lu.lower()

@@ -188,6 +188,7 @@ export function pickFile(target) {
   else if (target === 'vidMask') inp.accept = 'image/*,video/*';
   else if (target === 'vidAudio') inp.accept = '.wav,.mp3,.m4a,.flac,.ogg,audio/*';
   else if (target === 'upscaleInput' || target === 'vidControl' || target === 'swapControl') inp.accept = 'image/*,video/*';
+  else if (target === 'upscaleRef') inp.accept = 'image/*';  // Local: RefVSR reference picture
   else if (target === 'vidMulti' || target === 'refmodSrc' || isShotRm) inp.accept = 'image/*,video/*,.wav,.mp3,.m4a,.flac,.ogg';
   else inp.accept = 'image/*';
   inp.click();
@@ -555,6 +556,9 @@ export function applyUploadedFile(target, d) {
   } else if (target === 'vidDetectCuts') {
     invokeAction('applyDetectedCutsFromVideo', d.path);
     return;
+  } else if (target === 'upscaleRef') {  // Local: RefVSR reference picture
+    state.upscale.rvRef = d.path; state.upscale.rvRefName = d.orig_name;
+    invokeAction('renderRefvsrPanel');
   } else if (target === 'upscaleInput') {
     state.upscale.inputPath = d.path;
     state.upscale.inputUrl = d.url;

@@ -222,6 +222,11 @@ export function syncUpscaleField(field, val) {
   else if (field === 'tileOverlap') u.tileOverlap = Math.max(0, Math.round(numOr(val, 64)));
   else if (field === 'noise') u.noise = Math.max(0, Math.min(2, numOr(val, 1.0)));
   else if (field === 'interpFps') u.interpFps = Number(val) === 48 ? 48 : 60;  // Local: RIFE
+  else if (field === 'rvCkpt') u.rvCkpt = String(val || '');  // Local: RefVSR
+  else if (field === 'rvPrompt') u.rvPrompt = String(val || '');
+  else if (field === 'rvSteps') u.rvSteps = Number(val) === 1 ? 1 : 2;
+  else if (field === 'rvDenoise') u.rvDenoise = Math.max(0.05, Math.min(1, numOr(val, 0.5)));
+  else if (field === 'rvRef') { u.rvRef = String(val || ''); u.rvRefName = ''; }
 
   const upLow = String(u.upscaler || '').toLowerCase();
   const isRelay = !upLow.includes('seedvr2');
@@ -252,8 +257,41 @@ export function syncUpscaleField(field, val) {
   document.querySelectorAll('.up-rife-only').forEach(e => e.classList.toggle('hidden', !isRife));
   ['bUpScale', 'puScale', 'bUpQuant', 'puQuant'].forEach(id => document.getElementById(id)?.parentElement?.classList.toggle('hidden', isRife));
   if (isRife) ['bUpRelayRow', 'bUpSeedRow', 'puRelayOptsRow', 'puSeedOptsRow'].forEach(id => document.getElementById(id)?.classList.add('hidden'));
+  // Local: RefVSR 2K = an H3 render; the tela upscaler fields don't apply (seed row stays)
+  const isRefvsr = upLow === 'refvsr';
+  document.querySelectorAll('.up-refvsr-only').forEach(e => e.classList.toggle('hidden', !isRefvsr));
+  if (isRefvsr) {
+    ['bUpScale', 'puScale', 'bUpQuant', 'puQuant'].forEach(id => document.getElementById(id)?.parentElement?.classList.add('hidden'));
+    ['bUpRelayRow', 'puRelayOptsRow'].forEach(id => document.getElementById(id)?.classList.add('hidden'));
+    renderRefvsrPanel();
+  }
   ['bUpInterpFps', 'puInterpFps'].forEach(id => { const el = document.getElementById(id); if (el) el.value = String(u.interpFps || 60); });
   invokeAction('schedulePreview');
+}
+
+// Local: RefVSR 2K panel (same markup in both modes). The base list is every H3 checkpoint, unfiltered: community
+// bases often don't say ref2va in the name, or are hybrids, so the user picks.
+export function renderRefvsrPanel() {
+  const u = state.upscale;
+  const dits = (typeof appStatus !== 'undefined' && appStatus?.models?.available_dit) || [];
+  const opts = '<option value="">选择 H3 底座</option>' + dits.map(d =>
+    `<option value="${esc(d.filename)}"${d.filename === u.rvCkpt ? ' selected' : ''} data-i18n-skip>${esc(d.display || d.filename)} (${d.size_gb}G)</option>`).join('');
+  const ref = u.rvRef
+    ? `<span class="mono" style="font-size:12px;" data-i18n-skip>${esc(u.rvRefName || u.rvRef.split(/[\\/]/).pop())}</span> <button type="button" class="btn btn-sm" onclick="syncUpscaleField('rvRef','');renderRefvsrPanel()">清除</button>`
+    : `<button type="button" class="btn btn-sm" onclick="pickFile('upscaleRef')">选参考图（可选）</button>`;
+  const html = `<div class="stack" style="gap:8px;">
+    <div class="sub">RefVSR 2K 其实是一次 H3 出片：用你选的底座加 RefVSR 适配 LoRA，把视频超到 2 倍（约 2K）。适配 LoRA 和放大器在模型管家里下载。</div>
+    <div class="g2">
+      <div><div class="lbl">H3 底座</div><select onchange="syncUpscaleField('rvCkpt', this.value)">${opts}</select></div>
+      <div><div class="lbl">参考图</div><div>${ref}</div></div>
+    </div>
+    <div><div class="lbl">提示词（描述视频画面）</div><textarea rows="3" onchange="syncUpscaleField('rvPrompt', this.value)">${esc(u.rvPrompt || '')}</textarea></div>
+    <div class="g2">
+      <div><div class="lbl">精修步数</div><select onchange="syncUpscaleField('rvSteps', this.value)"><option value="2"${u.rvSteps === 1 ? '' : ' selected'}>2 步（默认）</option><option value="1"${u.rvSteps === 1 ? ' selected' : ''}>1 步（更快）</option></select></div>
+      <div><div class="lbl">重绘强度</div><input type="number" min="0.05" max="1" step="0.05" value="${Number(u.rvDenoise || 0.5)}" onchange="syncUpscaleField('rvDenoise', this.value)"></div>
+    </div>
+  </div>`;
+  ['bUpRefvsr', 'puRefvsr'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = html; });
 }
 
 export function renderUpscaleDrops() {
@@ -292,4 +330,5 @@ registerActions({
   syncUpscaleField,
   renderUpscaleDrops,
   clearUpscaleInput,
+  renderRefvsrPanel,
 });

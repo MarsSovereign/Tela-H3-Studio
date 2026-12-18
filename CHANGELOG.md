@@ -17,6 +17,7 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 - **Spectral `speed`** (tela 0.5.24): a third Spectral setting that also shrinks reference pictures and videos on the coarse steps, about 7–10% faster than `on` when there are references.
 - **NVENC video output** (tela 0.5.24): Settings → output video encoding: libx264 (default), auto (graphics card when it has NVENC) or h264_nvenc; finishes the clip faster with near-identical quality.
 - **Ideogram inpaint / img2img** (tela 0.5.24): with an Ideogram checkpoint, the image page's Inpaint mode now repaints only the masked area natively (outside pixels unchanged, picture keeps its size); without a mask it is img2img at the chosen denoise. Older tela still falls back to reference editing.
+- **RefVSR 2K upscale** (tela 0.5.24): a new "RefVSR 2K" engine on the upscale page runs TaoMate-RefVSR, an H3 render that takes a video to 2× (about 2K) guided by a prompt and an optional reference picture. You pick any H3 base yourself (community bases often don't say ref2va in the name, or are hybrids). The adapter LoRA and upsampler are in the Model Manager.
 
 ## 2026.12.17
 

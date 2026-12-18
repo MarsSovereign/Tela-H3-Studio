@@ -572,6 +572,11 @@ function _pqBuildUpscalePayload() {
     tile_overlap: Math.round(numOr(state.upscale.tileOverlap, 64)),
     noise: Math.max(0, Math.min(2, numOr(state.upscale.noise, 1.0))),
     interp_fps: Number(state.upscale.interpFps) === 48 ? 48 : 60,  // Local: RIFE
+    refvsr_checkpoint: state.upscale.rvCkpt || '',  // Local: RefVSR 2K
+    refvsr_prompt: state.upscale.rvPrompt || '',
+    refvsr_ref: state.upscale.rvRef || '',
+    refvsr_steps: Number(state.upscale.rvSteps) === 1 ? 1 : 2,
+    refvsr_denoise: Number(state.upscale.rvDenoise) || 0.5,
     crf: isPro ? Math.round(numOr(document.getElementById('puCrf')?.value, 16)) : 16,
     pix_fmt: isPro ? (document.getElementById('puPixFmt')?.value || 'yuv420p') : 'yuv420p',
     seed: isPro ? Math.round(numOr(document.getElementById('puSeed')?.value, -1)) : -1,

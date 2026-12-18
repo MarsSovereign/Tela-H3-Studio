@@ -805,8 +805,10 @@
               <option value="seedvr2-3b">SeedVR2 3B (皮肤纹理 / 时序一致性)</option>
               <option value="seedvr2-7b">SeedVR2 7B Sharp (旗舰锐度)</option>
                           <option value="rife">RIFE 插帧（24 → 48 / 60 fps · 用 ComfyUI 的 RIFE）</option><!-- Local -->
+<option value="refvsr">RefVSR 2K（H3 参考图引导超到 2K · tela 0.5.24）</option><!-- Local -->
 </select>
           </div>
+            <div class="up-refvsr-only hidden" id="bUpRefvsr" style="grid-column:1/-1;"></div><!-- Local: RefVSR, filled by JS -->
             <div class="up-rife-only hidden"><!-- Local: RIFE target frame rate -->
               <div class="lbl">插帧到</div>
               <select id="bUpInterpFps" onchange="syncUpscaleField('interpFps', this.value)">
@@ -2544,8 +2546,10 @@
                 <option value="seedvr2-3b">SeedVR2 3B (天然质感)</option>
                 <option value="seedvr2-7b">SeedVR2 7B Sharp (旗舰锐度)</option>
                             <option value="rife">RIFE 插帧（24 → 48 / 60 fps · 用 ComfyUI 的 RIFE）</option><!-- Local -->
+<option value="refvsr">RefVSR 2K（H3 参考图引导超到 2K · tela 0.5.24）</option><!-- Local -->
 </select>
             </div>
+            <div class="up-refvsr-only hidden" id="puRefvsr" style="grid-column:1/-1;"></div><!-- Local: RefVSR, filled by JS -->
             <div class="up-rife-only hidden"><!-- Local: RIFE target frame rate -->
               <div class="lbl">插帧到</div>
               <select id="puInterpFps" onchange="syncUpscaleField('interpFps', this.value)">

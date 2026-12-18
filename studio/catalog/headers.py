@@ -127,6 +127,12 @@ def inspect_h3_lora_header(file_path: Path) -> dict[str, Any]:
     res["is_h3_family"] = True
 
     bad_keys = [k for k in keys if not k.endswith(LEGAL_TELA_LORA_SUFFIXES)]
+    # Local: TaoMate-RefVSR's adapter is tela-native (`blocks.N.*.lora_a/lora_b`); tela 0.5.24 loads it for RefVSR only
+    if bad_keys and keys and all(k.startswith(("blocks.", "token_refiner.")) and k.endswith((".lora_a", ".lora_b")) for k in keys) \
+            and any(".attn.qkv_proj." in k for k in keys):
+        res["refvsr_adapter"] = True
+        res["reason"] = "TaoMate-RefVSR 适配 LoRA，只给高清超分页的 RefVSR 2K 用"
+        return res
     if bad_keys:
         res["reason"] = f"含非标准 LoRA 权重层 ({bad_keys[0]})，属 ComfyUI 专属 Patch，Tela 暂不支持"
         return res
@@ -427,6 +433,8 @@ def inspect_latent_upscaler_header(file_path: Path) -> dict[str, Any]:
     res["channels"] = ch
     res["precision"] = "bf16" if dt == "BF16" else ("fp16" if dt == "F16" else "fp32")
     res["valid"] = True
+    # Local: TaoMate-RefVSR's upsampler (spatial-residual head) is not a plain 二采 upscaler
+    res["refvsr"] = any("spatial_residual" in k for k in header)
     return res
 
 

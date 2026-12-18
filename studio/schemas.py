@@ -429,6 +429,12 @@ class UpscaleReq(MigratedModel):
     gpu_limit: int | None = None
     extra_args: str = ""
     interp_fps: int = 60  # Local: upscaler="rife" = RIFE frame interpolation to 48 / 60 fps
+    # Local: upscaler="refvsr" = TaoMate-RefVSR 2K (tela 0.5.24): any H3 base the user picks + prompt + optional ref
+    refvsr_checkpoint: str = ""
+    refvsr_prompt: str = ""
+    refvsr_ref: str = ""
+    refvsr_steps: int = 2  # 1 | 2
+    refvsr_denoise: float = 0.5
 
 
 class PreviewCmdReq(MigratedModel):

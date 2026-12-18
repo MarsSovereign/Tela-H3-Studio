@@ -7,7 +7,7 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 
 ---
 
-## Unreleased
+## 2026.12.18
 
 ### Changed
 - **tela 0.5.24**: best compatible version (Mie-Tela runtime updated too). Its fix for the latent upscaler keeping the 多段 continuation lock (tela#349) was verified (45.96 dB on the locked frames), but tela still refuses the overlap audio lock together with the latent upscaler, so continued segments keep rendering directly at the final size for now; requested upstream ([sfumato-ai/tela#460](https://github.com/sfumato-ai/tela/issues/460)).
@@ -23,6 +23,7 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 
 ### Fixed
 - **Character swap "AI watch" on landscape videos**: the 4-column contact sheet used an odd cell height (189 px) that could make ffmpeg fail; cells are now 352×198. The filter graph is also passed in a file, so videos with many shots no longer hit Windows' 8191-character command-line limit (works with old ffmpeg and with ffmpeg 7.1+/9).
+- The Spectral hint now says it cannot be used with latent upscale, inpainting, windowing or continued 多段 segments.
 
 ## 2026.12.17
 

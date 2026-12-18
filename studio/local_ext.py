@@ -544,7 +544,7 @@ def ideogram_magic_prompt(prompt: str, images: list[str], size: str) -> str:
 # WEBUI_VERSION to the tag being published, in the same commit as the release (STUDIO_VERSION stays the upstream
 # base 0.5.1: the updater's package checks and old configs still read it).
 WEBUI_NAME = "Tela WebUI"
-WEBUI_VERSION = "2026.12.17"
+WEBUI_VERSION = "2026.12.18"
 WEBUI_REPO = "MarsSovereign/Tela-WebUI"
 WEBUI_RELEASES_URL = f"https://github.com/{WEBUI_REPO}/releases"
 _WEBUI_CHECK: dict = {}

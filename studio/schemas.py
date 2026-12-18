@@ -205,6 +205,7 @@ class SettingsReq(MigratedModel):
     gpu_limit: int | None = None  # 0=off | 10..100
     comfyui_fallback: bool | None = None
     video_codec: str | None = None  # Local: libx264 | auto | h264_nvenc (tela 0.5.24 TELA_VIDEO_CODEC)
+    video_preset: str | None = None  # Local: p1..p7 (TELA_VIDEO_PRESET, h264_nvenc only)
     extra_models_dirs: list[str] | None = None
     user_ui_mode: str | None = None
     llm_api_base: str | None = None

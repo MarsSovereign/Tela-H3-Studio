@@ -322,6 +322,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "text_int4": False,  # Legacy compat synced with text_quant == "int4"
     "gpu_limit": 0,  # 0=off, or 10..100 for --gpu-limit <N>%
     "video_codec": "libx264",  # Local: libx264 | auto | h264_nvenc (tela 0.5.24 TELA_VIDEO_CODEC)
+    "video_preset": "p4",  # Local: NVENC p1 (fastest) .. p7 (best), only with h264_nvenc
     "comfyui_fallback": True,  # Read-only $COMFYUI_MODELS fallback discovery
     "llm_api_base": "",
     "llm_api_key": "",
@@ -416,6 +417,9 @@ def _tela_runtime_env(cfg: dict[str, Any]) -> dict[str, str]:
     vcodec = str(cfg.get("video_codec") or "libx264").strip().lower()  # Local: tela 0.5.24 NVENC output
     if vcodec in ("auto", "h264_nvenc"):
         env["TELA_VIDEO_CODEC"] = vcodec
+    vpreset = str(cfg.get("video_preset") or "p4").strip().lower()  # p1..p7 are NVENC-only names, so not with auto
+    if vcodec == "h264_nvenc" and vpreset in ("p1", "p2", "p3", "p4", "p5", "p6", "p7"):
+        env["TELA_VIDEO_PRESET"] = vpreset
     return env
 
 

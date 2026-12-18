@@ -3291,6 +3291,21 @@
           </div>
           <div class="sub" style="align-self:end;padding-bottom:8px;">显卡编码出片收尾更快，画质和 CPU 编码几乎一样；需 tela 0.5.24</div>
         </div>
+        <div class="g2" style="align-items:start;margin-top:8px;"><!-- Local: NVENC preset -->
+          <div>
+            <div class="lbl" title="TELA_VIDEO_PRESET">显卡编码预设</div>
+            <select id="cfgVideoPreset" style="height:37px;">
+              <option value="p1">p1 (最快)</option>
+              <option value="p2">p2</option>
+              <option value="p3">p3</option>
+              <option value="p4">p4 (推荐)</option>
+              <option value="p5">p5</option>
+              <option value="p6">p6</option>
+              <option value="p7">p7 (画质最好、最慢)</option>
+            </select>
+          </div>
+          <div class="sub" style="align-self:end;padding-bottom:8px;">只在上面选 h264_nvenc 时生效；auto 由 tela 自己定</div>
+        </div>
       </div>
       <div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--soft);display:flex;flex-direction:column;gap:8px;">
         <div class="lbl" style="margin:0;">

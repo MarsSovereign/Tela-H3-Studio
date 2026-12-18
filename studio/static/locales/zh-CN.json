@@ -5747,5 +5747,15 @@
   "RefVSR 2K": "RefVSR 2K",
   "只给高清超分页的": "只给高清超分页的",
   "适配 LoRA": "适配 LoRA",
-  "TaoMate-RefVSR 适配 LoRA，只给高清超分页的 RefVSR 2K 用": "TaoMate-RefVSR 适配 LoRA，只给高清超分页的 RefVSR 2K 用"
+  "TaoMate-RefVSR 适配 LoRA，只给高清超分页的 RefVSR 2K 用": "TaoMate-RefVSR 适配 LoRA，只给高清超分页的 RefVSR 2K 用",
+  "显卡编码预设": "显卡编码预设",
+  "p1 (最快)": "p1 (最快)",
+  "p4 (推荐)": "p4 (推荐)",
+  "p7 (画质最好、最慢)": "p7 (画质最好、最慢)",
+  "只在上面选 h264_nvenc 时生效；auto 由 tela 自己定": "只在上面选 h264_nvenc 时生效；auto 由 tela 自己定",
+  "最快": "最快",
+  "画质最好": "画质最好",
+  "最慢": "最慢",
+  "只在上面选": "只在上面选",
+  "自己定": "自己定"
 }

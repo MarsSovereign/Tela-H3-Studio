@@ -1669,6 +1669,9 @@ def save_settings_service(req: SettingsReq) -> dict[str, Any]:
     if req.video_codec is not None:  # Local: tela 0.5.24 NVENC output
         vc = str(req.video_codec).strip().lower()
         cfg["video_codec"] = vc if vc in ("libx264", "auto", "h264_nvenc") else "libx264"
+    if req.video_preset is not None:  # Local: NVENC preset
+        vp = str(req.video_preset).strip().lower()
+        cfg["video_preset"] = vp if vp in ("p1", "p2", "p3", "p4", "p5", "p6", "p7") else "p4"
     if req.comfyui_fallback is not None:
         cfg["comfyui_fallback"] = bool(req.comfyui_fallback)
         inv_caches()

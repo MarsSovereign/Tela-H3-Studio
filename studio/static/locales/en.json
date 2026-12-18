@@ -5976,5 +5976,15 @@
   "RefVSR 2K": "RefVSR 2K",
   "只给高清超分页的": "only for the upscale page's",
   "适配 LoRA": "adapter LoRA",
-  "TaoMate-RefVSR 适配 LoRA，只给高清超分页的 RefVSR 2K 用": "TaoMate-RefVSR adapter LoRA, only for the upscale page's RefVSR 2K"
+  "TaoMate-RefVSR 适配 LoRA，只给高清超分页的 RefVSR 2K 用": "TaoMate-RefVSR adapter LoRA, only for the upscale page's RefVSR 2K",
+  "显卡编码预设": "Graphics card encoding preset",
+  "p1 (最快)": "p1 (fastest)",
+  "p4 (推荐)": "p4 (recommended)",
+  "p7 (画质最好、最慢)": "p7 (best quality, slowest)",
+  "只在上面选 h264_nvenc 时生效；auto 由 tela 自己定": "Only used when h264_nvenc is picked above; with auto, tela decides",
+  "最快": "fastest",
+  "画质最好": "best quality",
+  "最慢": "slowest",
+  "只在上面选": "Only used when",
+  "自己定": "tela decides"
 }

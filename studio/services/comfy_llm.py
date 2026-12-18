@@ -616,7 +616,7 @@ def _video_frames_to_data_uri(video_path: Path) -> str:
     if portrait:
         cell_w, cell_h = (288, 512) if cols == 3 else (216, 384)
     else:
-        cell_w, cell_h = (448, 252) if cols == 3 else (336, 189)
+        cell_w, cell_h = (448, 252) if cols == 3 else (352, 198)  # Local: even sizes (336x189 broke ffmpeg)
     bar, head = 24, 42
     fs = 14 if cell_w >= 288 else 11
     inputs: list[str] = []
@@ -656,21 +656,30 @@ def _video_frames_to_data_uri(video_path: Path) -> str:
         return graph
 
     tmp_jpg = out_dir / "cache" / f"_vlm_{os_mod.getpid()}_{int(time.time() * 1000)}.jpg"
+    # Local: the filter graph goes into a file, so many shots can't push the command past Windows' 8191-char limit.
+    # ffmpeg 7.1+ reads it with `-/filter_complex <file>` (9.x dropped -filter_complex_script); older ffmpeg needs the latter.
+    tmp_graph = tmp_jpg.with_suffix(".txt")
+    tmp_jpg.parent.mkdir(parents=True, exist_ok=True)
     try:
         proc = None
         for attempt in (("labels", "plain") if font else ("plain",)):
-            graph = _build_graph(attempt == "labels")
-            proc = sub_mod.run(
-                [ffmpeg, "-y", "-v", "error", *inputs, "-filter_complex", graph, "-q:v", "2", "-frames:v", "1", str(tmp_jpg)],
-                capture_output=True,
-                timeout=45,
-                creationflags=sub_mod.CREATE_NO_WINDOW if os_mod.name == "nt" else 0,
-            )
-            if proc.returncode == 0 and tmp_jpg.is_file() and tmp_jpg.stat().st_size > 0:
-                return "data:image/jpeg;base64," + base64.b64encode(tmp_jpg.read_bytes()).decode("ascii")
-        raise HTTPException(status_code=500, detail="从原视频抽取画面失败，请确认视频文件完整。")
+            tmp_graph.write_text(_build_graph(attempt == "labels"), encoding="utf-8")
+            for gflag in ("-/filter_complex", "-filter_complex_script"):
+                proc = sub_mod.run(
+                    [ffmpeg, "-y", "-v", "error", *inputs, gflag, str(tmp_graph), "-q:v", "2", "-frames:v", "1", str(tmp_jpg)],
+                    capture_output=True,
+                    timeout=45,
+                    creationflags=sub_mod.CREATE_NO_WINDOW if os_mod.name == "nt" else 0,
+                )
+                if proc.returncode == 0 and tmp_jpg.is_file() and tmp_jpg.stat().st_size > 0:
+                    return "data:image/jpeg;base64," + base64.b64encode(tmp_jpg.read_bytes()).decode("ascii")
+                if b"Unrecognized option" not in (proc.stderr or b"") and b"Option not found" not in (proc.stderr or b""):
+                    break  # this ffmpeg understood the flag; the graph itself failed
+        err = (proc.stderr or b"").decode("utf-8", "replace").strip().splitlines()[-1:] if proc is not None else []
+        raise HTTPException(status_code=500, detail="从原视频抽取画面失败，请确认视频文件完整。" + (f"（ffmpeg：{err[0][:200]}）" if err else ""))
     finally:
         tmp_jpg.unlink(missing_ok=True)
+        tmp_graph.unlink(missing_ok=True)
 
 
 _PERF_LEAK_RE = re.compile(

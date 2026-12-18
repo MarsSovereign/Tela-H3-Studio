@@ -5908,5 +5908,8 @@
   "否则到": "otherwise go to",
   "下载新版覆盖": "and download the new version over the old one",
   "不用动": "stay as they are",
-  "还不允许潜空间二采和承接段的声音锁定同时用": "does not yet allow the latent upscaler together with the continued segment's audio lock"
+  "还不允许潜空间二采和承接段的声音锁定同时用": "does not yet allow the latent upscaler together with the continued segment's audio lock",
+  "不能和潜空间二采": "Cannot be used with the latent upscaler",
+  "需 tela 0.5.23；采样器为 lcm / euler / piflow / res_multistep / dpmpp_2m 时生效；不能和潜空间二采、局部重绘、分窗、多段的承接段同时用": "Needs tela 0.5.23; works with the lcm / euler / piflow / res_multistep / dpmpp_2m samplers. Cannot be used with the latent upscaler, inpainting, windowing or continued multi-segment segments.",
+  "多段的承接段同时用": "or continued multi-segment segments"
 }

@@ -2717,6 +2717,7 @@
             <button class="seg-item" id="swm-curt" style="padding:3px 9px;font-size:12px;" onclick="setSwapStage('curtain')">拖拽卷帘</button>
             <button class="seg-item" id="swm-xray" style="padding:3px 9px;font-size:12px;" onclick="setSwapStage('xray')">透视对比</button>
           </div>
+          <button class="btn btn-sm hidden" id="stSwapCmpExport" onclick="exportStageCompare(event)" title="原片和成片并排导出成一个 MP4（Shift+点击改成上下排）">导出对比</button><!-- Local -->
           <button class="btn btn-sm hidden" id="stSwapLastFrame" onclick="extractLastFrameToVideo()">尾帧 → 续拍首帧</button>
           <button class="btn btn-sm hidden" id="stSwapToUp" onclick="handoffActiveToUpscale()">2× 超分</button>
           <button class="btn btn-sm hidden" id="stSwapReuse" onclick="reuseActiveStageMeta()">复用参数</button>
@@ -2870,6 +2871,7 @@
             <button class="seg-item" id="upm-side" style="padding:3px 9px;font-size:12px;" onclick="setUpStage('side')">并排对比</button>
             <button class="seg-item" id="upm-curtain" style="padding:3px 9px;font-size:12px;" onclick="setUpStage('curtain')">拖拽卷帘</button>
           </div>
+          <button class="btn btn-sm hidden" id="stUpCmpExport" onclick="exportStageCompare(event)" title="超分前后并排导出成一个 MP4 / PNG（Shift+点击改成上下排）">导出对比</button><!-- Local -->
           <button class="btn btn-sm hidden" id="stUpReuse" onclick="reuseActiveStageMeta()">复用参数</button>
           <button class="btn btn-sm hidden" id="stUpAgain" onclick="handoffActiveToUpscale()">继续再超分</button>
           <button type="button" class="btn btn-sm hidden" id="stUpClear" onclick="clearActiveStage()" title="仅清空右侧预览区，不删除本地文件">清除预览</button>

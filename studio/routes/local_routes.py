@@ -250,3 +250,63 @@ async def api_seq_pack_import(file: UploadFile = File(...)) -> dict[str, Any]:
     finally:
         tmp.unlink(missing_ok=True)
     return {"ok": True, **res}
+
+
+# ------------------------------------------------------------------ compare export (idea from tela-workspace)
+class CompareExportReq(BaseModel):
+    before_url: str  # /outputs/... of the source
+    after_url: str  # /outputs/... of the result
+    layout: str = "side"  # side (left / right) | stack (top / bottom)
+
+
+def _outputs_path(url: str) -> Path:
+    from urllib.parse import unquote, urlsplit
+    p = unquote(urlsplit(str(url or "")).path)
+    if not p.startswith("/outputs/"):
+        raise HTTPException(status_code=400, detail="只能导出 outputs 里的文件")
+    root = _out_dir().resolve()
+    f = (root / p[len("/outputs/"):]).resolve()
+    if root not in f.parents or not f.is_file():
+        raise HTTPException(status_code=404, detail="找不到要对比的文件")
+    return f
+
+
+@router.post("/api/compare/export")
+def api_compare_export(req: CompareExportReq) -> dict[str, Any]:
+    """Local: before / after as one MP4 (or PNG for pictures), the before side scaled to the result's size."""
+    import subprocess
+    from studio.compilers.media_grid import probe_media_file
+    from studio.core.hardware_doctor import find_tool
+    a, b = _outputs_path(req.before_url), _outputs_path(req.after_url)
+    ffmpeg = find_tool("ffmpeg")
+    if not ffmpeg:
+        raise HTTPException(status_code=400, detail="导出对比需要 FFmpeg")
+    mb = probe_media_file(b)
+    w, h = int(mb.get("width") or 0), int(mb.get("height") or 0)
+    if w <= 0 or h <= 0:
+        raise HTTPException(status_code=400, detail="读不出结果的画面尺寸")
+    is_img = b.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
+    stack = "vstack" if req.layout == "stack" else "hstack"
+    w2, h2 = w - w % 2, h - h % 2
+    fit = f"scale={w2}:{h2}:force_original_aspect_ratio=decrease:flags=bicubic,pad={w2}:{h2}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+    fps = "" if is_img else f",fps={float(mb.get('fps') or 24):g}"
+    graph = f"[0:v]{fit}{fps}[a];[1:v]{fit}{fps}[b];[a][b]{stack}=inputs=2:shortest=1[v]"
+    out_dir = _out_dir() / "compare"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"cmp_{b.stem[:60]}_{req.layout if req.layout == 'stack' else 'side'}{'.png' if is_img else '.mp4'}"
+    cmd = [ffmpeg, "-y", "-v", "error", "-i", str(a), "-i", str(b), "-filter_complex", graph, "-map", "[v]"]
+    if is_img:
+        cmd += ["-frames:v", "1"]
+    else:
+        if mb.get("has_audio"):  # the result's sound first, else the source's
+            cmd += ["-map", "1:a:0", "-c:a", "aac", "-b:a", "192k"]
+        elif probe_media_file(a).get("has_audio"):
+            cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k"]
+        cmd += ["-shortest", "-c:v", "libx264", "-crf", "16", "-preset", "fast", "-pix_fmt", "yuv420p",
+                "-movflags", "+faststart"]
+    proc = subprocess.run([*cmd, str(out)], capture_output=True, timeout=1800,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if proc.returncode != 0 or not out.is_file():
+        tail = (proc.stderr or b"").decode("utf-8", "replace").strip().splitlines()[-1:]
+        raise HTTPException(status_code=500, detail="导出对比失败" + (f"：{tail[0][:200]}" if tail else ""))
+    return {"ok": True, "url": outputs_url(out, _out_dir()), "name": out.name}

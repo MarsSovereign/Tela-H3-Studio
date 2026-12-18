@@ -376,6 +376,7 @@ export function renderActiveStage() {
     ['stSwapMedia', 'stSwapDl', 'stSwapLastFrame', 'stSwapToUp', 'stSwapClear'].forEach(id => document.getElementById(id)?.classList.toggle('hidden', !has));
     document.getElementById('stSwapEmpty')?.classList.toggle('hidden', has);
     document.getElementById('stSwapReuse')?.classList.toggle('hidden', !(has && it.meta?.params));
+    document.getElementById('stSwapCmpExport')?.classList.toggle('hidden', !(has && it.orig_url));  // Local
     if (has) {
       const seedTag = (it.meta?.seed != null && Number(it.meta.seed) >= 0) ? `seed=${it.meta.seed}` : '';
       const durTag = it.meta?.duration ? `${it.meta.duration}s` : '';
@@ -418,6 +419,7 @@ export function renderActiveStage() {
     ['stUpMedia', 'stUpDl', 'stUpAgain', 'stUpClear'].forEach(id => document.getElementById(id)?.classList.toggle('hidden', !has));
     document.getElementById('stUpEmpty')?.classList.toggle('hidden', has);
     document.getElementById('stUpReuse')?.classList.toggle('hidden', !(has && it.meta?.params));
+    document.getElementById('stUpCmpExport')?.classList.toggle('hidden', !(has && it.orig_url));  // Local
     const imgUp = document.getElementById('imgUpOut');
     const vidUp = document.getElementById('vidUpOut');
     if (has) {
@@ -1136,6 +1138,28 @@ function _bindUpSync(outV, origV) {
   outV.addEventListener('timeupdate', () => { if (!outV.paused && Math.abs(origV.currentTime - outV.currentTime) > 0.25) align(); });
 }
 
+// Local: before / after as one file (idea from tela-workspace). Click = side by side, Shift+click = top / bottom.
+export async function exportStageCompare(ev) {
+  const it = activeStageItem;
+  if (!it?.orig_url || !it?.url) return;
+  const btn = ev?.currentTarget;
+  if (btn) btn.disabled = true;
+  toast('正在导出对比…');
+  try {
+    const d = await callApiJson('/api/compare/export', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ before_url: it.orig_url, after_url: it.url, layout: ev?.shiftKey ? 'stack' : 'side' }),
+    });
+    const a = document.createElement('a');
+    a.href = d.url; a.download = d.name; document.body.appendChild(a); a.click(); a.remove();
+    toast('对比已导出：' + d.name);
+  } catch (e) {
+    toast(String(e?.message || e || '导出对比失败'));
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 export function applyUpCompare(it) {
   const orig = it?.orig_url || '';
   const isVid = !!it && !/\.(png|jpe?g|webp)$/i.test(it.name || it.url || '');
@@ -1292,6 +1316,7 @@ export async function openOutputFolder() {
 }
 
 registerActions({
+  exportStageCompare,  // Local
   loadGallery, refreshGallerySafe, syncGalleryForCompletedTask, selectGalleryItem, syncGalleryActiveCard,
   toggleGalleryStarFilter, toggleGalleryStar, copyStagePrompt, renderStageParamsFold,
   pauseAllStageVideos, releaseStageVideos, clearActiveStage, renderActiveStage, handoffActiveToUpscale, galCardDragStart,

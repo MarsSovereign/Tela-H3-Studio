@@ -5986,5 +5986,22 @@
   "画质最好": "best quality",
   "最慢": "slowest",
   "只在上面选": "Only used when",
-  "自己定": "tela decides"
+  "自己定": "tela decides",
+  "原片和成片并排导出成一个": "Export source and result side by side as one",
+  "点击改成上下排": "click for top / bottom",
+  "导出对比": "Export compare",
+  "超分前后并排导出成一个": "Export before and after side by side as one",
+  "正在导出对比": "Exporting compare",
+  "对比已导出": "Compare exported",
+  "导出对比失败": "Compare export failed",
+  "只能导出": "Can only export",
+  "里的文件": "files",
+  "找不到要对比的文件": "Compare file not found",
+  "导出对比需要": "Compare export needs",
+  "读不出结果的画面尺寸": "Couldn't read the result's picture size",
+  "原片和成片并排导出成一个 MP4（Shift+点击改成上下排）": "Export source and result side by side as one MP4 (Shift+click for top / bottom)",
+  "超分前后并排导出成一个 MP4 / PNG（Shift+点击改成上下排）": "Export before and after side by side as one MP4 / PNG (Shift+click for top / bottom)",
+  "正在导出对比…": "Exporting compare…",
+  "只能导出 outputs 里的文件": "Can only export files in outputs",
+  "导出对比需要 FFmpeg": "Compare export needs FFmpeg"
 }

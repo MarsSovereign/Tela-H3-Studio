@@ -1666,6 +1666,9 @@ def save_settings_service(req: SettingsReq) -> dict[str, Any]:
         cfg["text_quant"] = "int4" if cfg["text_int4"] else "auto"
     if req.gpu_limit is not None:
         cfg["gpu_limit"] = _normalize_gpu_limit(req.gpu_limit)
+    if req.video_codec is not None:  # Local: tela 0.5.24 NVENC output
+        vc = str(req.video_codec).strip().lower()
+        cfg["video_codec"] = vc if vc in ("libx264", "auto", "h264_nvenc") else "libx264"
     if req.comfyui_fallback is not None:
         cfg["comfyui_fallback"] = bool(req.comfyui_fallback)
         inv_caches()

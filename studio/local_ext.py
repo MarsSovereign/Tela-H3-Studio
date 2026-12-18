@@ -342,6 +342,14 @@ def _ideo_size(size: str) -> str:
     return f"{w}x{h}"
 
 
+def ideogram_native_inpaint(req, tela_ver: str) -> bool:
+    """tela 0.5.24 runs Ideogram 4.6 inpaint (--canvas + --mask) and img2img (--canvas + --denoise) natively."""
+    if (req.image_submode or "standard").strip().lower() != "inpaint" or not (req.canvas_path or "").strip():
+        return False
+    nums = tuple(int(x) for x in re.findall(r"\d+", str(tela_ver or ""))[:3])
+    return len(nums) == 3 and nums >= (0, 5, 24)
+
+
 def ideogram_plan(req: Any, cfg: dict[str, Any], doc: dict[str, Any], ctx: Any, *, size: str, refs: list[str],
                   out_path_str: str, prompt_arg: str, vplan: dict[str, Any], conflicts: list[dict[str, Any]]) -> dict[str, Any]:
     from studio.compilers.pipelines import TELA_EXE, _build_compiled_plan_envelope, _device_cli_flags, _format_cmd_display
@@ -356,8 +364,9 @@ def ideogram_plan(req: Any, cfg: dict[str, Any], doc: dict[str, Any], ctx: Any, 
     for m in scan["missing"]:
         warn("ideogram_missing_file", f"Ideogram 缺少 {m}，tela 会找不到它")
     te = ideogram_text_encoder(scan, getattr(req, "text_encoder", "") or "")
-    if (req.image_submode or "standard").strip().lower() == "inpaint" or (req.canvas_path or "").strip():
-        warn("ideogram_no_inpaint", "Ideogram 没有局部重绘（--canvas），这次按参考图改图跑；底图请放进参考图")
+    native = ideogram_native_inpaint(req, ctx.tela_ver)
+    if not native and ((req.image_submode or "standard").strip().lower() == "inpaint" or (req.canvas_path or "").strip()):
+        warn("ideogram_no_inpaint", "Ideogram 局部重绘需要 tela 0.5.24，这次按参考图改图跑；底图请放进参考图")
     out_size = _ideo_size(size)
     snap = (getattr(req, "snapback", "") or "auto").strip().lower()
     steps = int(req.steps or 0) or 12
@@ -368,7 +377,20 @@ def ideogram_plan(req: Any, cfg: dict[str, Any], doc: dict[str, Any], ctx: Any, 
         cmd += ["--text-encoder", te["path"]]
     # Edits keep ref[0]'s exact size (tela sizes from it when --size is left out), which pixel-exact
     # snapback needs; only free restyles / multi-ref fusions (snapback off) use the chosen size.
-    if not refs or snap == "off":
+    if native:  # tela 0.5.24: native masked inpaint / img2img, sized from the canvas picture
+        from studio.compilers.specs_features import _build_mask_cli_spec
+        cmd += ["--canvas", req.canvas_path.strip()]
+        mask_spec = _build_mask_cli_spec((req.mask_path or "").strip(), invert=req.mask_invert, grow=req.mask_grow,
+                                         feather=req.mask_feather)
+        if mask_spec:
+            cmd += ["--mask", mask_spec]
+        cmd += ["--denoise", f"{float(req.denoise if req.denoise is not None else 0.85):g}"]
+        dd = (req.diff_diffusion or "auto").strip().lower()
+        if dd in ("auto", "on", "off") and (dd != "auto" or mask_spec):
+            cmd += ["--diff-diffusion", dd]
+        if req.facefix:
+            cmd += ["--facefix"]
+    elif not refs or snap == "off":
         cmd += ["--size", out_size]
     for r in refs:
         cmd += ["--ref", r]
@@ -750,14 +772,17 @@ _SPECTRAL_SAMPLERS = ("lcm", "euler", "piflow", "res_multistep", "dpmpp_2m")
 def spectral_flags(req, tela_caps, cmd: list[str]) -> list[str]:
     """tela 0.5.23 `--spectral on` (coarse-to-fine DCT diffusion, ~1.1-1.2× faster). Emitted only when tela has it,
     the user turned it on, and the effective sampler is one tela's Spectral Tracing supports (auto = tela default)."""
-    if str(getattr(req, "spectral", "off") or "off").strip().lower() != "on" or "--spectral" in cmd:
+    mode = str(getattr(req, "spectral", "off") or "off").strip().lower()
+    if mode not in ("on", "speed") or "--spectral" in cmd:
         return []
     if not (tela_caps or {}).get("spectral"):
         return []
+    if mode == "speed" and not (tela_caps or {}).get("spectral_speed"):  # tela 0.5.24 added `speed`
+        mode = "on"
     samp = cmd[cmd.index("--sampler") + 1].lower() if "--sampler" in cmd and cmd.index("--sampler") + 1 < len(cmd) else ""
     if samp and samp not in _SPECTRAL_SAMPLERS:
         return []
-    return ["--spectral", "on"]
+    return ["--spectral", mode]
 
 
 def apply_lora_switches(req):
@@ -1019,6 +1044,7 @@ __all__ = [
     "is_ideogram_ckpt",
     "ideogram_scan",
     "ideogram_plan",
+    "ideogram_native_inpaint",
     "_root_dir",
     "_pin_model_roots",
     "_comfy_models_dir",

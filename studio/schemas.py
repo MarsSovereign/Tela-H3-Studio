@@ -121,8 +121,8 @@ class VideoSwapSharedMixin(CommonGenMixin, LatentUpscalerMixin, ControlNetMixin)
     spark_warmup: float | None = None
     spark_min_rows: int | None = None
     spark_reblock_reuse: str = "on"  # on | off
-    spectral: str = "off"  # Local: tela 0.5.23 --spectral (off | on)
-    step_cache: str = "off"  # off | tea | taylor | reuse | reuse+tea
+    spectral: str = "off"  # Local: tela --spectral (off | on | speed, speed needs 0.5.24)
+    step_cache: str = "off"  # off | tea | taylor | reuse | reuse+tea | liteca (Local: tela 0.5.24)
     step_cache_thresh: float | None = None
     window_mode: str = "auto"  # auto | off | manual
     window_frames: int = 141
@@ -204,6 +204,7 @@ class SettingsReq(MigratedModel):
     text_int4: bool | None = None
     gpu_limit: int | None = None  # 0=off | 10..100
     comfyui_fallback: bool | None = None
+    video_codec: str | None = None  # Local: libx264 | auto | h264_nvenc (tela 0.5.24 TELA_VIDEO_CODEC)
     extra_models_dirs: list[str] | None = None
     user_ui_mode: str | None = None
     llm_api_base: str | None = None

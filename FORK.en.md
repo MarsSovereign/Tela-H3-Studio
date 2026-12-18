@@ -57,7 +57,7 @@ Upstream license files and copyright notices are kept as they are. Every change 
 - **Live progress**: shows which segment and which step is running.
 
 ### Images
-- **Ideogram 4.6**: Ideogram checkpoints are detected automatically, 2 MP by default; the text encoder is fixed to Qwen3-VL 8B (only 8B is listed); reference-image editing supports snapback.
+- **Ideogram 4.6**: Ideogram checkpoints are detected automatically, 2 MP by default; the text encoder is fixed to Qwen3-VL 8B (only 8B is listed); reference-image editing supports snapback; from tela 0.5.24 Inpaint is native (outside the mask stays untouched), and without a mask it is img2img.
 - **Magic Prompt**: follows the ComfyUI Ideogram node flow and expands prompts with the LLM configured in Studio (text-to-image and editing).
 
 ### Sampling and LoRAs
@@ -83,7 +83,9 @@ Upstream license files and copyright notices are kept as they are. Every change 
 - **RIFE frame interpolation**: pick "RIFE frame interpolation" as the engine on the upscale page to turn a 24 fps clip into 48 or 60 fps (ComfyUI's comfyui-frame-interpolation RIFE 4.26, converted with the clip's own colour matrix, original frames untouched). Results go to the gallery like upscales, with the before/after view.
 - **LoRA on/off switches**: main and secondary LoRA switches sit next to their labels, each extra LoRA row starts with one. Off keeps the choice but skips the LoRA for this render; reloads, reused params and recipes keep the switch state.
 - **Two ways to reuse params**: on the video page, hover "Reuse params" and pick "Reuse settings only" (model, LoRA, sampling, canvas; media, prompt and multi-segment project stay) or "Reuse everything".
-- **Spectral speed-up**: the sampling settings can turn on tela 0.5.23's `--spectral` (coarse-to-fine, about 1.1–1.2× faster); it is left out with samplers it doesn't support.
+- **Spectral speed-up**: the sampling settings can turn on tela's `--spectral` (coarse-to-fine, about 1.1–1.2× faster; tela 0.5.24's `speed` setting adds about 7–10% with references); it is left out with samplers it doesn't support.
+- **LiteCa step cache**: pick `liteca` (tela 0.5.24) in the step cache; about 1.7× faster with euler-type samplers at 10+ steps.
+- **NVENC output**: Settings → output video encoding auto / h264_nvenc uses tela 0.5.24's NVENC encoder.
 - **Background reference for character swap**: an extra swap image tagged "background" is written into the AI prompt as an environment-only reference (not a character); background, lighting and colour follow it while `<Video 1>` supplies framing, camera and motion.
 - **Before/after upscale compare**: the upscale stage switches between "Result / Side by side / Drag curtain", with both videos playing in sync. Comparison is available when the source file is inside `outputs/`.
 - **Dialogue helper**: video prompts, the expanded editor and every multi-segment prompt have a "+ Dialogue" button that inserts `(S1) says: <d>[Chinese] …</d>`; click again for the next speaker. Each speaker's lines get their own background colour.

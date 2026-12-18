@@ -557,7 +557,9 @@ def select_quant_and_lora_flags(
 
     # 5. Step cache (TeaCache / Taylor / Reuse)
     sc = (step_cache or "off").strip().lower()
-    if is_video and not is_remake and sc in ("tea", "taylor", "reuse", "reuse+tea"):
+    if sc == "liteca" and tela_caps is not None and not tela_caps.get("step_cache_liteca"):  # Local: tela 0.5.24
+        sc = "off"
+    if is_video and not is_remake and sc in ("tea", "taylor", "reuse", "reuse+tea", "liteca"):
         flags += ["--step-cache", sc]
         if step_cache_thresh is not None and float(step_cache_thresh) > 0:
             flags += ["--step-cache-thresh", f"{float(step_cache_thresh):g}"]

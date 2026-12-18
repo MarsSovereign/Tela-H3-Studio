@@ -321,6 +321,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "text_quant": "auto",  # auto | int8 | int4 | w4a8 | nvfp4 | nvfp4a8
     "text_int4": False,  # Legacy compat synced with text_quant == "int4"
     "gpu_limit": 0,  # 0=off, or 10..100 for --gpu-limit <N>%
+    "video_codec": "libx264",  # Local: libx264 | auto | h264_nvenc (tela 0.5.24 TELA_VIDEO_CODEC)
     "comfyui_fallback": True,  # Read-only $COMFYUI_MODELS fallback discovery
     "llm_api_base": "",
     "llm_api_key": "",
@@ -412,6 +413,9 @@ def _tela_runtime_env(cfg: dict[str, Any]) -> dict[str, str]:
         env["COMFYUI_MODELS"] = _lx._comfy_models_dir(cfg)
     if cfg.get("models_dir"):
         env["TELA_MODELS"] = str(cfg["models_dir"])
+    vcodec = str(cfg.get("video_codec") or "libx264").strip().lower()  # Local: tela 0.5.24 NVENC output
+    if vcodec in ("auto", "h264_nvenc"):
+        env["TELA_VIDEO_CODEC"] = vcodec
     return env
 
 

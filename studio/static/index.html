@@ -1412,6 +1412,7 @@
                 <option value="taylor">taylor</option>
                 <option value="reuse">reuse</option>
                 <option value="reuse+tea">reuse+tea</option>
+                <option value="liteca">liteca (≥10步 euler 等约快 1.7×，tela 0.5.24)</option><!-- Local -->
               </select>
             </div>
           </div>
@@ -1466,6 +1467,7 @@
               <select id="pvSpectral" onchange="schedulePreview()">
                 <option value="off">关闭 (默认)</option>
                 <option value="on">开启 (约快 1.1–1.2×)</option>
+                <option value="speed">speed (有参考图/视频时再快约 7–10%，tela 0.5.24)</option>
               </select>
             </div>
             <div class="sub" style="align-self:end;padding-bottom:8px;">需 tela 0.5.23；采样器为 lcm / euler / piflow / res_multistep / dpmpp_2m 时生效；不能和潜空间二采、局部重绘、分窗、多段的承接段同时用</div>
@@ -1975,6 +1977,7 @@
               <select id="psSpectral" onchange="schedulePreview()">
                 <option value="off">关闭 (默认)</option>
                 <option value="on">开启 (约快 1.1–1.2×)</option>
+                <option value="speed">speed (有参考图/视频时再快约 7–10%，tela 0.5.24)</option>
               </select>
             </div>
             <div class="sub" style="align-self:end;padding-bottom:8px;">需 tela 0.5.23；采样器为 lcm / euler / piflow / res_multistep / dpmpp_2m 时生效；不能和潜空间二采、局部重绘、分窗、多段的承接段同时用</div>
@@ -3272,6 +3275,17 @@
               <option value="60">60% (夜间低功耗)</option>
             </select>
           </div>
+        </div>
+        <div class="g2" style="align-items:start;margin-top:8px;"><!-- Local: tela 0.5.24 NVENC -->
+          <div>
+            <div class="lbl" title="TELA_VIDEO_CODEC">出片视频编码</div>
+            <select id="cfgVideoCodec" style="height:37px;">
+              <option value="libx264">libx264 (默认，CPU 编码)</option>
+              <option value="auto">auto (有 NVENC 就用显卡编码)</option>
+              <option value="h264_nvenc">h264_nvenc (显卡编码)</option>
+            </select>
+          </div>
+          <div class="sub" style="align-self:end;padding-bottom:8px;">显卡编码出片收尾更快，画质和 CPU 编码几乎一样；需 tela 0.5.24</div>
         </div>
       </div>
       <div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--soft);display:flex;flex-direction:column;gap:8px;">

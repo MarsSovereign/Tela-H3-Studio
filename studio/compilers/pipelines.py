@@ -2551,7 +2551,7 @@ def compile_image_plan(
 
     if _lx.is_ideogram_ckpt(req.checkpoint):  # Local: Ideogram 4.6 has its own command
         ideo_refs = [r.strip() for r in req.ref_images if r.strip()] or ([req.ref_image.strip()] if req.ref_image.strip() else [])
-        if (req.canvas_path or "").strip():
+        if (req.canvas_path or "").strip() and not _lx.ideogram_native_inpaint(req, tela_ver):
             ideo_refs = [req.canvas_path.strip(), *ideo_refs]
         _op = getattr(req, "outpaint", None)
         if isinstance(_op, dict) and str(_op.get("src") or "").strip():  # Local: preview of a rotate + outpaint run

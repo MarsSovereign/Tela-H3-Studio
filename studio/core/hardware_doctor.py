@@ -1071,6 +1071,8 @@ def _probe_tela_cli_capabilities() -> dict[str, bool]:
         "text_w4a16": "w4a16" in help_txt,  # Local: tela 0.5.22
         "preview_scale": "--preview-scale" in help_txt,  # Local: live preview window
         "spectral": "--spectral" in help_txt,  # Local: tela 0.5.23
+        "spectral_speed": "|speed" in help_txt,  # Local: tela 0.5.24
+        "step_cache_liteca": "liteca" in help_txt,  # Local: tela 0.5.24
     }
     with caps_lock:
         caps_cache["sig"] = sig
@@ -1165,6 +1167,8 @@ def compute_tela_capabilities(ver: str, *, probe_cli: bool = False) -> dict[str,
         "vae_video_dec_fp16": bool(cli_caps.get("vae_video_dec_fp16") or ver_at_least(ver, (0, 5, 22))),  # Local
         "text_w4a16": bool(cli_caps.get("text_w4a16") or ver_at_least(ver, (0, 5, 22))),  # Local
         "spectral": bool(cli_caps.get("spectral") or ver_at_least(ver, (0, 5, 23))),  # Local
+        "spectral_speed": bool(cli_caps.get("spectral_speed") or ver_at_least(ver, (0, 5, 24))),  # Local
+        "step_cache_liteca": bool(cli_caps.get("step_cache_liteca") or ver_at_least(ver, (0, 5, 24))),  # Local
         "metadata": bool(cli_caps.get("metadata") or ver_0521),
         "unpruned_adaln": bool(ver_0521),
         "recommended_version": rec_ver,

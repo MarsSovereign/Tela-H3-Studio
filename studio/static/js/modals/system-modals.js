@@ -904,6 +904,7 @@ export function captureSettingsSnapshot() {
     ram_custom_gb: String(g('cfgRamCustomGb')?.value || '').trim(),
     spill_dir: String(g('cfgSpillDir')?.value || '').trim(),
     text_quant: String(g('cfgTextQuant')?.value || 'auto'),
+    video_codec: String(g('cfgVideoCodec')?.value || 'libx264'),  // Local
     gpu_limit: String(g('cfgGpuLimit')?.value || '0'),
     llm_base: String(g('cfgLlmBase')?.value || '').trim(),
     llm_key: String(g('cfgLlmKey')?.value || '').trim(),
@@ -926,6 +927,8 @@ export function fillSettingsModal() {
   if (tqEl) tqEl.value = c.text_quant || (c.text_int4 ? 'int4' : 'auto');
   const glEl = document.getElementById('cfgGpuLimit');
   if (glEl) glEl.value = String(c.gpu_limit || 0);
+  const vcEl = document.getElementById('cfgVideoCodec');  // Local
+  if (vcEl) vcEl.value = ['libx264', 'auto', 'h264_nvenc'].includes(c.video_codec) ? c.video_codec : 'libx264';
   const cfEl = document.getElementById('cfgComfyFallback');
   if (cfEl) cfEl.checked = c.comfyui_fallback !== false;
   syncModelDownloadSourceSelects(c.model_download_source || 'auto');
@@ -1149,6 +1152,7 @@ export async function saveSettings(opts = {}) {
       spill_dir: (document.getElementById('cfgSpillDir')?.value || '').trim(),
       text_quant: document.getElementById('cfgTextQuant')?.value || 'auto',
       gpu_limit: Number(document.getElementById('cfgGpuLimit')?.value || 0),
+      video_codec: document.getElementById('cfgVideoCodec')?.value || 'libx264',  // Local
       comfyui_fallback: document.getElementById('cfgComfyFallback')?.checked !== false,
       llm_api_base: document.getElementById('cfgLlmBase').value.trim(),
       llm_api_key: keyVal || null,

@@ -12,6 +12,12 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 ### Changed
 - **tela 0.5.24**: best compatible version (Mie-Tela runtime updated too). Its fix for the latent upscaler keeping the 多段 continuation lock (tela#349) was verified (45.96 dB on the locked frames), but tela still refuses the overlap audio lock together with the latent upscaler, so continued segments keep rendering directly at the final size for now; requested upstream ([sfumato-ai/tela#460](https://github.com/sfumato-ai/tela/issues/460)).
 
+### New
+- **LiteCa step cache** (tela 0.5.24): pick `liteca` in the step-cache list; about 1.7× faster on deterministic samplers (euler and the like) with 10+ steps; tela skips it by itself on lcm and other stochastic samplers.
+- **Spectral `speed`** (tela 0.5.24): a third Spectral setting that also shrinks reference pictures and videos on the coarse steps, about 7–10% faster than `on` when there are references.
+- **NVENC video output** (tela 0.5.24): Settings → output video encoding: libx264 (default), auto (graphics card when it has NVENC) or h264_nvenc; finishes the clip faster with near-identical quality.
+- **Ideogram inpaint / img2img** (tela 0.5.24): with an Ideogram checkpoint, the image page's Inpaint mode now repaints only the masked area natively (outside pixels unchanged, picture keeps its size); without a mask it is img2img at the chosen denoise. Older tela still falls back to reference editing.
+
 ## 2026.12.17
 
 ### Changed

@@ -5907,5 +5907,6 @@
   "装的在程序目录运行": "run this in the program folder",
   "否则到": "otherwise go to",
   "下载新版覆盖": "and download the new version over the old one",
-  "不用动": "stay as they are"
+  "不用动": "stay as they are",
+  "还不允许潜空间二采和承接段的声音锁定同时用": "does not yet allow the latent upscaler together with the continued segment's audio lock"
 }

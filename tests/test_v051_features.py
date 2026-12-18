@@ -569,7 +569,7 @@ class AntiRepetitionAndReleaseV041Tests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         self.assertEqual(studio_app.STUDIO_VERSION, "0.5.1")
         self.assertEqual(studio_app.RECOMMENDED_TELA_VERSION, "0.5.1")
-        self.assertEqual(studio_app.BEST_TELA_VERSION, "0.5.23")  # Local: fork adapted tela 0.5.23
+        self.assertEqual(studio_app.BEST_TELA_VERSION, "0.5.24")  # Local: fork adapted tela 0.5.24
         bat_txt = (root / "启动Tela创作中台.bat").read_text(encoding="utf-8")
         self.assertIn("title Tela WebUI", bat_txt)  # Local: our own name, not upstream's version
         for loc in ("en.json", "zh-CN.json", "zh-TW.json"):
@@ -669,7 +669,7 @@ class ReleaseV043AndTela058Tests(unittest.TestCase):
         self.assertTrue(caps_0520["turing_sm75"])
         self.assertTrue(caps_0520["latent_upscaler"])
         caps_0521 = studio_app.compute_tela_capabilities("0.5.21")
-        self.assertTrue(caps_0521["recommend_upgrade_best"])  # Local: best is 0.5.23 now
+        self.assertTrue(caps_0521["recommend_upgrade_best"])  # Local: best is 0.5.24 now
 
         caps_051 = studio_app.compute_tela_capabilities("0.5.1")
         self.assertFalse(caps_051["needs_upgrade"])

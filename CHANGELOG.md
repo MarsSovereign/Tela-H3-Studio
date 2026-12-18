@@ -7,6 +7,11 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 
 ---
 
+## Unreleased
+
+### Changed
+- **tela 0.5.24**: best compatible version (Mie-Tela runtime updated too). Its fix for the latent upscaler keeping the 多段 continuation lock (tela#349) was verified (45.96 dB on the locked frames), but tela still refuses the overlap audio lock together with the latent upscaler, so continued segments keep rendering directly at the final size for now; requested upstream ([sfumato-ai/tela#460](https://github.com/sfumato-ai/tela/issues/460)).
+
 ## 2026.12.17
 
 ### Changed

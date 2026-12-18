@@ -7,8 +7,10 @@ locked) and the tail audio locked through ``--audio forced:0s-<ms>`` (tela #233)
 then the locked prefix is trimmed and all bodies are concatenated.
 
 Verified on tela 0.5.20 (2026-12-13): locked frames ~45 dB, overlap audio corr 1.00.
-Continuation + ``--latent-upscaler`` loses the mask in stage 2 (sfumato-ai/tela#349),
-so continued segments render directly at the final size until that is fixed.
+Continuation + ``--latent-upscaler``: tela 0.5.24 keeps the video lock through stage 2 (sfumato-ai/tela#349, PR #446;
+verified 45.96 dB on the locked frames), but still refuses the overlap audio lock (``--audio <canvas>:0s-<ms>``)
+together with the latent upscaler, so continued segments still skip the latent stage and render directly at the
+final size until tela accepts that audio window (sfumato-ai/tela#460).
 """
 
 from __future__ import annotations
@@ -1066,7 +1068,7 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
                     upd["latent_upscaler"] = "off"
                     upd["aspect"] = "custom"
                     upd["size"] = _final_size(base, deps["resolve_video_size"])
-                    log(f"[多段] 第 {no} 段承接：tela 的潜空间二采暂不保留承接遮罩（tela#349），本段直接用 {upd['size']} 出片")
+                    log(f"[多段] 第 {no} 段承接：tela 还不允许潜空间二采和承接段的声音锁定同时用，本段直接用 {upd['size']} 出片（tela#460）")
                 canvas = proj_dir / "work" / f"canvas_{no:02d}_{fp[:8]}.mp4"
                 build_canvas_span(
                     ffmpeg, ffprobe, (hsrc[0], ch) if hsrc else None, (tsrc[0], ct) if tsrc else None, total, canvas,
